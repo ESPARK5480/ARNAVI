@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>AR 차선 내비</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow:hidden;touch-action:manipulation}
+#v{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+#c{position:fixed;inset:0}
+.hud{position:fixed;left:0;right:0;pointer-events:none;padding:0 max(12px,env(safe-area-inset-left))}
+#banner{top:max(10px,env(safe-area-inset-top));display:none}
+.bn{display:flex;align-items:center;gap:14px;background:rgba(10,20,40,.78);backdrop-filter:blur(8px);border-radius:18px;padding:10px 16px;max-width:520px;margin:0 auto}
+#bIcon{font-size:44px;line-height:1;width:56px;text-align:center}
+#bDist{font-size:30px;font-weight:800}
+#bText{font-size:16px;opacity:.95}
+#bSub{font-size:12px;opacity:.65;margin-top:2px}
+#chips{bottom:max(14px,env(safe-area-inset-bottom));display:none;justify-content:center;gap:8px}
+#chips span{background:rgba(0,0,0,.55);border-radius:14px;padding:6px 12px;font-size:13px}
+#warn{position:fixed;left:50%;transform:translateX(-50%);top:36%;background:rgba(255,140,0,.9);color:#000;font-weight:800;font-size:18px;padding:10px 18px;border-radius:14px;display:none;pointer-events:none;text-align:center}
+#gear{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:44px;height:44px;border-radius:22px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:22px;display:none}
+#sheet{position:fixed;left:0;right:0;bottom:0;background:rgba(12,16,28,.96);padding:16px 18px max(18px,env(safe-area-inset-bottom));border-radius:20px 20px 0 0;display:none;z-index:5;max-height:70%;overflow:auto}
+#sheet label{display:block;font-size:14px;margin:10px 0}
+#sheet input[type=range]{width:100%}
+#sheet .ck{display:flex;align-items:center;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button,.fbtn{font:inherit;border:0;border-radius:12px;padding:11px 14px;background:#1e5eff;color:#fff;font-weight:700}
+.fbtn{display:inline-block;background:#334}
+button.sec{background:#334}
+#start{position:fixed;inset:0;background:linear-gradient(#0b1220,#020409);display:flex;flex-direction:column;padding:max(24px,env(safe-area-inset-top)) 20px 24px;gap:12px;overflow:auto;z-index:10}
+#start h1{margin:0;font-size:24px}
+#start p{margin:0;font-size:13px;opacity:.7;line-height:1.5}
+#start input[type=text]{width:100%;font:inherit;font-size:16px;padding:13px;border-radius:12px;border:1px solid #345;background:#0e1626;color:#fff}
+.res{display:block;width:100%;text-align:left;background:#12203a;margin-top:6px;font-weight:500;font-size:14px}
+#startMsg{font-size:14px;color:#ffc46b;min-height:20px}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+
+<div id="banner" class="hud"><div class="bn"><div id="bIcon">↑</div><div><div id="bDist">--</div><div id="bText"></div><div id="bSub"></div></div></div></div>
+<div id="chips" class="hud"><span id="cGps"></span><span id="cSpd"></span><span id="cLane"></span></div>
+<div id="warn"></div>
+<button id="gear">⚙</button>
+
+<div id="sheet">
+  <label>카메라 높이 <b id="vH"></b> m<input id="sH" type="range" min="0.8" max="2.4" step="0.05"></label>
+  <label>가로 화각 <b id="vF"></b>°<input id="sF" type="range" min="35" max="95" step="1"></label>
+  <label>수평선 위치 보정 <b id="vZ"></b>%<input id="sZ" type="range" min="-20" max="20" step="1"></label>
+  <label class="ck"><input id="kSnap" type="checkbox"> 경로 표시를 현재 차선 중앙에 맞춤</label>
+  <label class="ck"><input id="kVoice" type="checkbox"> 음성 안내</label>
+  <label class="ck"><input id="kDbg" type="checkbox"> 차선 인식 디버그 표시</label>
+  <div class="row">
+    <button id="bCenter" class="sec">차선 중앙 보정</button>
+    <button id="bSim" class="sec">주행 시뮬레이션</button>
+    <label class="fbtn">영상으로 테스트<input id="fVid2" type="file" accept="video/*" hidden></label>
+    <button id="bStop" class="sec">종료</button>
+    <button id="bClose">닫기</button>
+  </div>
+</div>
+
+<div id="start">
+  <h1>AR 차선 내비</h1>
+  <p>후면 카메라로 차선을 인식하고, 경로를 도로 위에 AR로 겹쳐 보여줍니다. 폰은 반드시 거치대에 고정하고 카메라가 전방을 향하게 하세요. 운전 중에는 화면을 조작하지 마세요.</p>
+  <input id="q" type="text" placeholder="목적지 (예: 구미역, 서울시청)" enterkeyhint="search">
+  <button id="btnSearch">목적지 검색</button>
+  <div id="results"></div>
+  <button id="btnLane" class="sec">목적지 없이 차선 인식만 시작</button>
+  <label class="fbtn" style="text-align:center">영상 파일로 차선 인식 테스트<input id="fVid" type="file" accept="video/*" hidden></label>
+  <div id="startMsg"></div>
+</div>
+
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const D2R=Math.PI/180;
+const norm360=a=>((a%360)+360)%360;
+const angDiff=(a,b)=>{const d=norm360(a-b);return d>180?d-360:d;};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const video=$('#v'),cv=$('#c'),ctx=cv.getContext('2d');
+const an=document.createElement('canvas'),actx=an.getContext('2d',{willReadFrequently:true});
+let W=innerWidth,H=innerHeight;
+function resize(){const dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);}
+addEventListener('resize',resize);resize();
+
+function loadOpt(){try{return JSON.parse(localStorage.getItem('arnavi')||'{}')}catch(e){return{}}}
+function saveOpt(){try{localStorage.setItem('arnavi',JSON.stringify(opt))}catch(e){}}
+const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true},loadOpt());
+const fovDeg=()=>opt.fov||(W>H?62:48);
+
+const S={
+  ready:false,sim:false,loop:false,
+  pos:null,gpsHdg:null,compass:null,off:null,hdg:null,tangent:null,
+  route:null,dest:null,idx:0,sMeas:null,tMeas:0,speedMeas:0,sDraw:null,
+  offCount:0,rerouting:false,said:{},msg:'',
+  lane:{L:null,R:null,vp:null,ratio:null,t:0},
+  vpY:null,vpT:0,laneShift:null,laneShiftT:0,dbg:null
+};
+
+/* ---------- 기본 계산 ---------- */
+function dist(a,b){const dx=(b.lon-a.lon)*Math.cos(a.lat*D2R)*111320,dy=(b.lat-a.lat)*110574;return Math.hypot(dx,dy);}
+function bearing(a,b){const dx=(b.lon-a.lon)*Math.cos(a.lat*D2R)*111320,dy=(b.lat-a.lat)*110574;return norm360(Math.atan2(dx,dy)/D2R);}
+function compassHeading(alpha,beta,gamma){
+  const x=(beta||0)*D2R,y=(gamma||0)*D2R,z=(alpha||0)*D2R;
+  const cY=Math.cos(y),cZ=Math.cos(z),sX=Math.sin(x),sY=Math.sin(y),sZ=Math.sin(z);
+  const Vx=-cZ*sY-sZ*sX*cY,Vy=-sZ*sY+cZ*sX*cY;
+  let h=Math.atan(Vx/Vy);
+  if(Vy<0)h+=Math.PI;else if(Vx<0)h+=2*Math.PI;
+  return h/D2R;
+}
+
+/* ---------- 센서 / 카메라 / GPS ---------- */
+function onOri(e){
+  let h=null;
+  if(e.webkitCompassHeading!=null)h=e.webkitCompassHeading;
+  else if(e.absolute&&e.alpha!=null)h=compassHeading(e.alpha,e.beta,e.gamma);
+  if(h!=null&&!isNaN(h)){S.compass=S.compass==null?h:norm360(S.compass+angDiff(h,S.compass)*0.3);}
+}
+async function askOrientation(){
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted')S.msg='방향 센서 권한 거부: GPS 진행 방향만 사용합니다';
+    }
+  }catch(e){}
+  addEventListener('deviceorientationabsolute',onOri,true);
+  addEventListener('deviceorientation',onOri,true);
+}
+let camStream=null;
+async function startCamera(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('카메라를 쓸 수 없습니다. HTTPS 주소로 접속하세요.');
+  camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  video.srcObject=camStream;
+  await video.play();
+}
+let watchId=null,firstFix=null;
+function startGps(){
+  return new Promise(res=>{
+    if(!navigator.geolocation){res(false);return;}
+    if(watchId!=null)navigator.geolocation.clearWatch(watchId);
+    let done=false;
+    const to=setTimeout(()=>{if(!done){done=true;res(false);}},15000);
+    firstFix=()=>{if(!done){done=true;clearTimeout(to);res(true);}};
+    watchId=navigator.geolocation.watchPosition(onGps,e=>{S.msg='GPS 오류: '+e.message;},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  });
+}
+function onGps(p){
+  if(S.sim)return;
+  const c=p.coords;
+  handlePos({lat:c.latitude,lon:c.longitude,acc:c.accuracy,speed:c.speed,heading:c.heading});
+  if(firstFix)firstFix();
+}
+function handlePos(p){
+  p.tl=performance.now();
+  const prev=S.pos;
+  let sp=(p.speed!=null&&!isNaN(p.speed))?p.speed:null;
+  let hd=(p.heading!=null&&!isNaN(p.heading))?p.heading:null;
+  if(prev){
+    const d=dist(prev,p),dt=(p.tl-prev.tl)/1000;
+    if(sp==null&&dt>0)sp=d/dt;
+    if(hd==null&&d>3)hd=bearing(prev,p);
+  }
+  p.speed=sp||0;
+  S.pos=p;
+  if(hd!=null&&p.speed>2.5){
+    S.gpsHdg=hd;
+    if(S.compass!=null){
+      const o=angDiff(hd,S.compass);
+      S.off=S.off==null?o:norm360(S.off+angDiff(o,S.off)*0.15);
+    }
+  }
+  updateNav(p);
+}
+
+/* ---------- 검색 / 경로 ---------- */
+async function geocode(q){
+  const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ko&q='+encodeURIComponent(q);
+  const r=await fetch(u);
+  if(!r.ok)throw new Error('검색 실패');
+  return r.json();
+}
+async function loadRoute(from,to){
+  const u=`https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true`;
+  const r=await fetch(u);
+  const j=await r.json();
+  if(j.code!=='Ok'||!j.routes.length)throw new Error('경로를 찾지 못했습니다');
+  const rt=j.routes[0];
+  S.route=buildRoute(rt.geometry.coordinates,rt.legs.flatMap(l=>l.steps));
+  S.idx=0;S.sMeas=null;S.sDraw=null;S.said={};
+  if(S.pos)updateNav(S.pos);
+}
+function buildRoute(coords,steps){
+  const ref={lat:coords[0][1],lon:coords[0][0]};
+  const k=Math.cos(ref.lat*D2R)*111320;
+  const xy=coords.map(c=>({x:(c[0]-ref.lon)*k,y:(c[1]-ref.lat)*110574}));
+  const cum=[0],len=[];
+  for(let i=0;i<xy.length-1;i++){
+    const l=Math.hypot(xy[i+1].x-xy[i].x,xy[i+1].y-xy[i].y);
+    len.push(l);cum.push(cum[i]+l);
+  }
+  len.push(0);
+  const R={ref,k,xy,cum,len,total:cum[cum.length-1],steps:[]};
+  let from=0;
+  for(const st of steps){
+    const m=st.maneuver;
+    const p={x:(m.location[0]-ref.lon)*k,y:(m.location[1]-ref.lat)*110574};
+    let bi=from,bd=1e18;
+    for(let i=from;i<xy.length;i++){const d=(xy[i].x-p.x)**2+(xy[i].y-p.y)**2;if(d<bd){bd=d;bi=i;}}
+    from=bi;
+    R.steps.push({i:bi,s:cum[bi],type:m.type,mod:m.modifier,name:st.name||''});
+  }
+  return R;
+}
+function projSeg(R,p,i){
+  const a=R.xy[i],b=R.xy[i+1];
+  const dx=b.x-a.x,dy=b.y-a.y,l2=dx*dx+dy*dy;
+  let t=l2?((p.x-a.x)*dx+(p.y-a.y)*dy)/l2:0;
+  t=clamp(t,0,1);
+  return{t,d:Math.hypot(p.x-(a.x+dx*t),p.y-(a.y+dy*t))};
+}
+function updateNav(p){
+  const R=S.route;if(!R)return;
+  const q={x:(p.lon-R.ref.lon)*R.k,y:(p.lat-R.ref.lat)*110574};
+  const n=R.xy.length-1;
+  let best=1e9,bi=S.idx,bt=0;
+  for(let i=Math.max(0,S.idx-3);i<Math.min(n,S.idx+120);i++){
+    const r=projSeg(R,q,i);
+    if(r.d<best){best=r.d;bi=i;bt=r.t;}
+  }
+  if(best>35){
+    S.offCount++;
+    if(S.offCount>=4)reroute();
+    return;
+  }
+  S.offCount=0;
+  S.idx=bi;
+  S.sMeas=R.cum[bi]+bt*R.len[bi];
+  S.tMeas=p.tl;S.speedMeas=p.speed||0;
+}
+async function reroute(){
+  if(S.rerouting||!S.dest||!S.pos||S.sim)return;
+  S.rerouting=true;S.msg='경로 재탐색 중…';
+  try{await loadRoute(S.pos,S.dest);S.offCount=0;S.msg='';speak('경로를 재탐색합니다');}
+  catch(e){S.msg='재탐색 실패: '+e.message;}
+  setTimeout(()=>{S.rerouting=false;},8000);
+}
+function updateSDraw(now){
+  if(S.sMeas==null)return;
+  const pred=S.sMeas+Math.min(S.speedMeas*(now-S.tMeas)/1000,30);
+  if(S.sDraw==null)S.sDraw=pred;
+  S.sDraw+=(pred-S.sDraw)*0.12;
+}
+function buildAhead(s,maxLen,step){
+  const R=S.route,n=R.xy.length-1,out=[];
+  if(n<1)return out;
+  let i=Math.max(0,S.idx-2);
+  while(i<n-1&&R.cum[i+1]<s)i++;
+  const end=Math.min(R.total,s+maxLen);
+  for(let d=s;d<=end;d+=step){
+    while(i<n-1&&R.cum[i+1]<d)i++;
+    const l=R.len[i]||1;
+    const t=clamp((d-R.cum[i])/l,0,1);
+    out.push({x:R.xy[i].x+(R.xy[i+1].x-R.xy[i].x)*t,y:R.xy[i].y+(R.xy[i+1].y-R.xy[i].y)*t});
+  }
+  return out;
+}
+function nextStep(){
+  const R=S.route;if(!R||S.sDraw==null)return null;
+  return R.steps.find(st=>st.type!=='depart'&&st.s>S.sDraw+3)||R.steps[R.steps.length-1]||null;
+}
+function stepGlyph(st){
+  if(st.type==='arrive')return '⚑';
+  if(st.type==='roundabout'||st.type==='rotary')return '⟳';
+  return({left:'↰',right:'↱','slight left':'↖','slight right':'↗','sharp left':'↰','sharp right':'↱',straight:'↑',uturn:'↶'})[st.mod]||'↑';
+}
+function stepText(st){
+  if(st.type==='arrive')return '목적지 도착';
+  if(st.type==='roundabout'||st.type==='rotary')return '회전교차로 진입';
+  if(st.type==='fork')return (st.mod&&st.mod.includes('left')?'왼쪽':'오른쪽')+' 방향 분기';
+  const d=({left:'좌회전',right:'우회전','slight left':'왼쪽 방향','slight right':'오른쪽 방향','sharp left':'급좌회전','sharp right':'급우회전',straight:'직진',uturn:'U턴'})[st.mod]||'직진';
+  return d;
+}
+function speak(t){
+  if(!opt.voice||!window.speechSynthesis)return;
+  try{const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}
+}
+
+/* ---------- 방향 ---------- */
+function updateHeading(){
+  let target=null;
+  const sp=S.pos?S.pos.speed:0;
+  if(S.gpsHdg!=null&&sp>3)target=S.gpsHdg;
+  else if(S.compass!=null)target=norm360(S.compass+(S.off||0));
+  else if(S.gpsHdg!=null)target=S.gpsHdg;
+  else if(S.tangent!=null)target=S.tangent;
+  if(target==null)return;
+  S.hdg=S.hdg==null?target:norm360(S.hdg+angDiff(target,S.hdg)*0.12);
+}
+function horizonY(now){
+  let base=H*0.45;
+  if(S.vpY!=null&&now-S.vpT<3000)base=clamp(S.vpY,H*0.2,H*0.65);
+  return base+opt.horizon/100*H;
+}
+
+/* ---------- 차선 인식 (Sobel + 방향 제한 Hough) ---------- */
+const TH=[];for(let b=0;b<90;b++)TH.push([Math.cos(b*2*D2R),Math.sin(b*2*D2R)]);
+let acc=null;
+const crop={sx:0,sy:0,sw:1,sh:1};
+function detectLanes(now){
+  const aw=160,ah=Math.max(60,Math.round(160*H/W));
+  if(an.width!==aw||an.height!==ah){an.width=aw;an.height=ah;}
+  actx.drawImage(video,crop.sx,crop.sy,crop.sw,crop.sh,0,0,aw,ah);
+  const d=actx.getImageData(0,0,aw,ah).data;
+  const g=new Uint8Array(aw*ah);
+  for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
+  const y0=Math.floor(ah*0.5),y1=Math.floor(ah*0.92);
+  const diag=Math.ceil(Math.hypot(aw,ah)),RW=2*diag+1;
+  if(!acc||acc.length!==90*RW)acc=new Uint16Array(90*RW);else acc.fill(0);
+  const gxA=new Int16Array(aw*ah),gyA=new Int16Array(aw*ah),mg=new Uint16Array(aw*ah);
+  let sum=0,cnt=0;
+  for(let y=Math.max(1,y0);y<y1;y++){
+    for(let x=1;x<aw-1;x++){
+      const i=y*aw+x;
+      const gx=-g[i-aw-1]+g[i-aw+1]-2*g[i-1]+2*g[i+1]-g[i+aw-1]+g[i+aw+1];
+      const gy=-g[i-aw-1]-2*g[i-aw]-g[i-aw+1]+g[i+aw-1]+2*g[i+aw]+g[i+aw+1];
+      gxA[i]=gx;gyA[i]=gy;
+      const m=Math.abs(gx)+Math.abs(gy);
+      mg[i]=m;sum+=m;cnt++;
+    }
+  }
+  const thr=Math.max(110,(sum/Math.max(1,cnt))*2.2);
+  for(let y=Math.max(1,y0);y<y1;y++){
+    for(let x=1;x<aw-1;x++){
+      const i=y*aw+x;
+      if(mg[i]<thr)continue;
+      let phi=Math.atan2(gyA[i],gxA[i])/D2R;
+      if(phi<0)phi+=180;
+      const b0=Math.round(phi/2);
+      for(let db=-3;db<=3;db++){
+        const b=b0+db;
+        if(b<0||b>=90)continue;
+        if(!((b>=5&&b<=35)||(b>=55&&b<=85)))continue;
+        const rho=Math.round(x*TH[b][0]+y*TH[b][1])+diag;
+        acc[b*RW+rho]++;
+      }
+    }
+  }
+  const peak=(b0,b1)=>{
+    let best=0,bb=-1,br=-1;
+    for(let b=b0;b<=b1;b++){
+      const o=b*RW;
+      for(let r=1;r<RW-1;r++){
+        const v=acc[o+r-1]+acc[o+r]+acc[o+r+1];
+        if(v>best){best=v;bb=b;br=r;}
+      }
+    }
+    return{v:best,b:bb,r:br};
+  };
+  const lineFrom=p=>{
+    const th=TH[p.b],rho=p.r-diag;
+    const xAt=y=>(rho-y*th[1])/th[0];
+    return{xt:xAt(y0),xb:xAt(y1)};
+  };
+  const pl=peak(5,35),pr=peak(55,85);
+  const MIN=24;
+  let ln=pl.v>=MIN?lineFrom(pl):null;
+  if(ln&&!(ln.xt>ln.xb&&ln.xb>-aw&&ln.xb<aw*0.85))ln=null;
+  let rn=pr.v>=MIN?lineFrom(pr):null;
+  if(rn&&!(rn.xt<rn.xb&&rn.xb<2*aw&&rn.xb>aw*0.15))rn=null;
+  const L=S.lane;
+  const upd=(k,l)=>{
+    if(l){
+      const o=L[k];
+      if(o){o.xt+=(l.xt-o.xt)*0.3;o.xb+=(l.xb-o.xb)*0.3;o.miss=0;}
+      else L[k]={xt:l.xt,xb:l.xb,miss:0};
+      L.t=now;
+    }else if(L[k]){if(++L[k].miss>10)L[k]=null;}
+  };
+  upd('L',ln);upd('R',rn);
+  L.aw=aw;L.ah=ah;L.y0=y0;L.y1=y1;L.vp=null;L.ratio=null;
+  if(L.L&&L.R){
+    const sL=(L.L.xb-L.L.xt)/(y1-y0),sR=(L.R.xb-L.R.xt)/(y1-y0);
+    if(sL-sR<-0.01){
+      const dy=(L.R.xt-L.L.xt)/(sL-sR);
+      const vy=y0+dy,vx=L.L.xt+sL*dy;
+      if(vy>0.05*ah&&vy<y0){
+        L.vp={x:vx,y:vy};
+        const vyS=vy*H/ah;
+        S.vpY=S.vpY==null?vyS:S.vpY+(vyS-S.vpY)*0.08;
+        S.vpT=now;
+      }
+    }
+    const cl=(L.L.xb+L.R.xb)/2,wd=L.R.xb-L.L.xb;
+    if(wd>aw*0.15){
+      L.ratio=(cl/aw-0.5-opt.center)/(wd/aw);
+      L.cl=cl/aw-0.5;
+      const sh=clamp(L.cl*W,-W*0.35,W*0.35);
+      S.laneShift=S.laneShift==null?sh:S.laneShift+(sh-S.laneShift)*0.3;
+      S.laneShiftT=now;
+    }
+  }
+  S.dbg={pl:pl.v,pr:pr.v,thr:Math.round(thr)};
+}
+
+/* ---------- 그리기 ---------- */
+function txt(s,x,y,size,color,align){
+  ctx.font=`700 ${size}px -apple-system,"Apple SD Gothic Neo",sans-serif`;
+  ctx.textAlign=align||'center';ctx.textBaseline='middle';
+  ctx.lineWidth=Math.max(3,size/6);ctx.strokeStyle='rgba(0,0,0,.65)';ctx.strokeText(s,x,y);
+  ctx.fillStyle=color||'#fff';ctx.fillText(s,x,y);
+}
+function drawLanes(){
+  const L=S.lane;
+  if(!L.L&&!L.R)return;
+  const sx=W/L.aw,sy=H/L.ah;
+  const X=(ln,y)=>(ln.xt+(ln.xb-ln.xt)*(y-L.y0)/(L.y1-L.y0))*sx;
+  const yTop=L.vp?Math.min(L.y0,L.vp.y+(L.y1-L.vp.y)*0.3):L.y0;
+  const warn=L.ratio!=null&&Math.abs(L.ratio)>0.3;
+  if(L.L&&L.R){
+    ctx.beginPath();
+    ctx.moveTo(X(L.L,L.y1),L.y1*sy);ctx.lineTo(X(L.L,yTop),yTop*sy);
+    ctx.lineTo(X(L.R,yTop),yTop*sy);ctx.lineTo(X(L.R,L.y1),L.y1*sy);ctx.closePath();
+    ctx.fillStyle=warn?'rgba(255,150,0,.22)':'rgba(60,255,120,.18)';ctx.fill();
+  }
+  ctx.lineWidth=5;ctx.lineCap='round';
+  ctx.strokeStyle=warn?'rgba(255,170,40,.95)':'rgba(80,255,140,.95)';
+  for(const ln of [L.L,L.R]){
+    if(!ln)continue;
+    ctx.beginPath();ctx.moveTo(X(ln,L.y1),L.y1*sy);ctx.lineTo(X(ln,yTop),yTop*sy);ctx.stroke();
+  }
+}
+function pcAt(pc,d){
+  const k=Math.floor(d),f=d-k;
+  if(k<0||k+1>=pc.length)return null;
+  const a=pc[k],b=pc[k+1];
+  let dx=b.X-a.X,dz=b.Z-a.Z;const l=Math.hypot(dx,dz)||1;dx/=l;dz/=l;
+  return{X:a.X+(b.X-a.X)*f,Z:a.Z+(b.Z-a.Z)*f,dx,dz,nx:dz,nz:-dx};
+}
+function drawAR(now){
+  const R=S.route;
+  if(!R||S.sDraw==null)return;
+  const ahead=buildAhead(S.sDraw,100,1);
+  if(ahead.length<3)return;
+  const o=ahead[0],q=ahead[Math.min(5,ahead.length-1)];
+  S.tangent=norm360(Math.atan2(q.x-o.x,q.y-o.y)/D2R);
+  if(S.hdg==null)return;
+  const sn=Math.sin(S.hdg*D2R),cs=Math.cos(S.hdg*D2R);
+  const F=(W/2)/Math.tan(fovDeg()/2*D2R),cx=W/2,hy=horizonY(now),camH=opt.camH,zn=0.9;
+  const pc=ahead.map(p=>{const e=p.x-o.x,n=p.y-o.y;return{X:e*cs-n*sn,Z:e*sn+n*cs};});
+  const shiftPx=(opt.snap&&S.laneShift!=null&&now-S.laneShiftT<1500)?S.laneShift:0;
+  const P=(X,Z)=>({x:cx+F*X/Z+shiftPx*Math.max(0,1-Z/45),y:hy+F*camH/Z});
+
+  // 경로 리본
+  const hw=1.0,Ls=[],Rs=[];
+  for(let k=0;k<pc.length;k++){
+    const a=pc[Math.max(0,k-1)],b=pc[Math.min(pc.length-1,k+1)];
+    let dx=b.X-a.X,dz=b.Z-a.Z;const l=Math.hypot(dx,dz)||1;dx/=l;dz/=l;
+    const nx=dz,nz=-dx;
+    const l1={X:pc[k].X-nx*hw,Z:pc[k].Z-nz*hw},r1={X:pc[k].X+nx*hw,Z:pc[k].Z+nz*hw};
+    if(l1.Z>zn&&r1.Z>zn){Ls.push(P(l1.X,l1.Z));Rs.push(P(r1.X,r1.Z));}
+    else if(Ls.length)break;
+  }
+  if(Ls.length>1){
+    const gr=ctx.createLinearGradient(0,Ls[0].y,0,Ls[Ls.length-1].y);
+    gr.addColorStop(0,'rgba(0,190,255,.55)');gr.addColorStop(1,'rgba(0,190,255,.04)');
+    ctx.beginPath();ctx.moveTo(Ls[0].x,Ls[0].y);
+    for(let i=1;i<Ls.length;i++)ctx.lineTo(Ls[i].x,Ls[i].y);
+    for(let i=Rs.length-1;i>=0;i--)ctx.lineTo(Rs[i].x,Rs[i].y);
+    ctx.closePath();ctx.fillStyle=gr;ctx.fill();
+    ctx.lineWidth=2;ctx.strokeStyle='rgba(255,255,255,.45)';
+    ctx.beginPath();ctx.moveTo(Ls[0].x,Ls[0].y);for(let i=1;i<Ls.length;i++)ctx.lineTo(Ls[i].x,Ls[i].y);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(Rs[0].x,Rs[0].y);for(let i=1;i<Rs.length;i++)ctx.lineTo(Rs[i].x,Rs[i].y);ctx.stroke();
+  }
+
+  // 흐르는 쉐브론
+  const phase=(now/1000*6)%6;
+  for(let d=phase+1.5;d<Math.min(pc.length-2,70);d+=6){
+    const a=pcAt(pc,d);if(!a)continue;
+    const w=0.85;
+    const pts=[[-w,-0.6],[0,0.7],[w,-0.6],[0,-0.1]].map(([u,v])=>({X:a.X+a.nx*u+a.dx*v,Z:a.Z+a.nz*u+a.dz*v}));
+    if(pts.some(p=>p.Z<zn))continue;
+    const sp=pts.map(p=>P(p.X,p.Z));
+    ctx.beginPath();ctx.moveTo(sp[0].x,sp[0].y);for(let i=1;i<4;i++)ctx.lineTo(sp[i].x,sp[i].y);ctx.closePath();
+    ctx.fillStyle=`rgba(255,255,255,${Math.max(.15,.92-d/80).toFixed(2)})`;ctx.fill();
+  }
+
+  // 다음 회전 지점 표지
+  const ns=nextStep();
+  if(ns){
+    const dM=ns.s-S.sDraw;
+    if(dM>4&&dM<pc.length-2&&dM<140){
+      const a=pcAt(pc,dM);
+      if(a&&a.Z>3){
+        const gp=P(a.X,a.Z);
+        const top={x:gp.x,y:hy+F*(camH-3)/a.Z};
+        const r=clamp(F*0.8/a.Z,16,70);
+        ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(gp.x,gp.y);ctx.lineTo(top.x,top.y);ctx.stroke();
+        ctx.beginPath();ctx.arc(top.x,top.y,r,0,7);ctx.fillStyle='rgba(0,110,255,.92)';ctx.fill();
+        ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke();
+        txt(stepGlyph(ns),top.x,top.y,r*1.3,'#fff');
+        txt(Math.round(dM)+'m',top.x,top.y+r+14,Math.max(13,r*0.5),'#fff');
+      }
+    }
+  }
+
+  // 하단 방향 화살표
+  const t=pcAt(pc,Math.min(20,pc.length-3));
+  if(t){
+    const ang=Math.atan2(t.X,t.Z);
+    const ok=Math.abs(ang/D2R)<8;
+    const ax=W/2,ay=H-110;
+    ctx.save();ctx.translate(ax,ay);
+    ctx.beginPath();ctx.arc(0,0,36,0,7);ctx.fillStyle='rgba(0,0,0,.45)';ctx.fill();
+    ctx.rotate(ang);
+    ctx.beginPath();ctx.moveTo(0,-24);ctx.lineTo(17,11);ctx.lineTo(0,3);ctx.lineTo(-17,11);ctx.closePath();
+    ctx.fillStyle=ok?'#4dff9a':'#ffc53d';ctx.fill();
+    ctx.restore();
+    if(Math.abs(ang/D2R)>60)txt('경로 방향이 다릅니다',W/2,ay-54,15,'#ffc53d');
+  }
+}
+function drawDebug(){
+  if(!opt.debug)return;
+  const L=S.lane;
+  if(L.aw){
+    const sy=H/L.ah;
+    ctx.setLineDash([6,6]);ctx.strokeStyle='rgba(255,255,0,.7)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(0,L.y0*sy);ctx.lineTo(W,L.y0*sy);ctx.moveTo(0,L.y1*sy);ctx.lineTo(W,L.y1*sy);ctx.stroke();
+    ctx.setLineDash([]);
+    if(L.vp){ctx.fillStyle='#f0f';ctx.beginPath();ctx.arc(L.vp.x*W/L.aw,L.vp.y*sy,6,0,7);ctx.fill();}
+  }
+  if(S.dbg)txt(`votes L${S.dbg.pl} R${S.dbg.pr} thr${S.dbg.thr} hdg${S.hdg==null?'-':Math.round(S.hdg)} cmp${S.compass==null?'-':Math.round(S.compass)} off${S.off==null?'-':Math.round(S.off)}`,W/2,H*0.22,12,'#ff0');
+}
+
+/* ---------- HUD ---------- */
+function fmtDist(m){return m<1000?(Math.max(0,Math.round(m/10)*10))+' m':(m/1000).toFixed(1)+' km';}
+function updateHud(now){
+  const R=S.route,L=S.lane;
+  $('#cGps').textContent=S.pos?`GPS ±${Math.round(S.pos.acc||0)}m`:'GPS 없음';
+  $('#cSpd').textContent=S.pos?`${Math.round((S.pos.speed||0)*3.6)} km/h`:'';
+  $('#cLane').textContent=`차선 ${L.L?'◀':'–'} ${L.R?'▶':'–'}`;
+  let wm=S.msg||'';
+  if(!wm&&L.ratio!=null&&Math.abs(L.ratio)>0.3&&(!S.pos||S.pos.speed>4))wm=L.ratio>0?'차선 왼쪽으로 치우침':'차선 오른쪽으로 치우침';
+  const w=$('#warn');w.textContent=wm;w.style.display=wm?'block':'none';
+  const bn=$('#banner');
+  if(R&&S.sDraw!=null){
+    bn.style.display='block';
+    const rem=R.total-S.sDraw;
+    const ns=nextStep();
+    if(rem<20){
+      $('#bIcon').textContent='⚑';$('#bDist').textContent='도착';$('#bText').textContent='목적지에 도착했습니다';$('#bSub').textContent='';
+      if(!S.said.arr){S.said.arr=1;speak('목적지에 도착했습니다');}
+    }else if(ns){
+      const dM=ns.s-S.sDraw;
+      $('#bIcon').textContent=stepGlyph(ns);
+      $('#bDist').textContent=fmtDist(dM);
+      $('#bText').textContent=stepText(ns)+(ns.name?' · '+ns.name:'');
+      $('#bSub').textContent='남은 거리 '+(rem/1000).toFixed(1)+' km';
+      const th=dM<=30?30:dM<=100?100:dM<=300?300:0;
+      const key=ns.i+'_';
+      if(th&&!S.said[key+th]){
+        for(const t of [30,100,300])if(t>=th)S.said[key+t]=1;
+        speak(th===30?stepText(ns):`${th}미터 앞 ${stepText(ns)}`);
+      }
+    }
+  }else bn.style.display=R?'block':'none';
+}
+
+/* ---------- 메인 루프 ---------- */
+let lastDet=0,lastHud=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  if(video.readyState<2||!video.videoWidth){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);return;}
+  const vw=video.videoWidth,vh=video.videoHeight,sc=Math.max(W/vw,H/vh);
+  crop.sw=W/sc;crop.sh=H/sc;crop.sx=(vw-crop.sw)/2;crop.sy=(vh-crop.sh)/2;
+  ctx.drawImage(video,crop.sx,crop.sy,crop.sw,crop.sh,0,0,W,H);
+  if(now-lastDet>70){lastDet=now;try{detectLanes(now);}catch(e){}}
+  updateHeading();updateSDraw(now);
+  drawLanes();drawAR(now);drawDebug();
+  if(now-lastHud>250){lastHud=now;updateHud(now);}
+}
+function enterApp(){
+  $('#start').style.display='none';
+  $('#chips').style.display='flex';$('#gear').style.display='block';
+  S.ready=true;
+  if(!S.loop){S.loop=true;requestAnimationFrame(frame);}
+  try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{});}catch(e){}
+}
+
+/* ---------- 시작 흐름 ---------- */
+let starting=false;
+async function start(dest){
+  if(starting)return;starting=true;
+  const st=$('#startMsg');
+  try{
+    if(!window.isSecureContext)throw new Error('HTTPS(또는 localhost) 주소에서만 카메라/GPS를 쓸 수 있습니다.');
+    st.textContent='권한 요청 중…';
+    try{if(window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance(''));}catch(e){}
+    await askOrientation();
+    await startCamera();
+    st.textContent='GPS 신호 확인 중…';
+    const fix=await startGps();
+    if(dest){
+      if(!fix||!S.pos)throw new Error('현재 위치를 확인하지 못해 경로를 만들 수 없습니다.');
+      st.textContent='경로 탐색 중…';
+      S.dest=dest;
+      await loadRoute(S.pos,dest);
+    }
+    enterApp();
+  }catch(e){
+    st.textContent='⚠ '+(e.message||e);
+  }
+  starting=false;
+}
+function startVideoFile(file){
+  if(!file)return;
+  if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;video.srcObject=null;}
+  video.src=URL.createObjectURL(file);
+  video.loop=true;video.muted=true;
+  video.play().catch(()=>{});
+  enterApp();
+  $('#sheet').style.display='none';
+}
+$('#btnSearch').onclick=async()=>{
+  const q=$('#q').value.trim();if(!q)return;
+  const box=$('#results'),st=$('#startMsg');
+  box.innerHTML='';st.textContent='검색 중…';
+  try{
+    const list=await geocode(q);
+    st.textContent=list.length?'목적지를 선택하면 바로 안내를 시작합니다.':'검색 결과가 없습니다.';
+    list.forEach(it=>{
+      const b=document.createElement('button');
+      b.className='res';b.textContent=it.display_name;
+      b.onclick=()=>start({lat:+it.lat,lon:+it.lon,name:it.display_name});
+      box.append(b);
+    });
+  }catch(e){st.textContent='⚠ '+e.message;}
+};
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btnSearch').click();});
+$('#btnLane').onclick=()=>start(null);
+$('#fVid').onchange=e=>startVideoFile(e.target.files[0]);
+$('#fVid2').onchange=e=>startVideoFile(e.target.files[0]);
+
+/* ---------- 설정 시트 / 시뮬레이션 ---------- */
+function syncSheet(){
+  $('#sH').value=opt.camH;$('#vH').textContent=(+opt.camH).toFixed(2);
+  $('#sF').value=fovDeg();$('#vF').textContent=Math.round(fovDeg());
+  $('#sZ').value=opt.horizon;$('#vZ').textContent=opt.horizon;
+  $('#kSnap').checked=!!opt.snap;$('#kVoice').checked=!!opt.voice;$('#kDbg').checked=!!opt.debug;
+}
+$('#gear').onclick=()=>{syncSheet();$('#sheet').style.display='block';};
+$('#bClose').onclick=()=>{$('#sheet').style.display='none';};
+$('#sH').oninput=e=>{opt.camH=+e.target.value;$('#vH').textContent=opt.camH.toFixed(2);saveOpt();};
+$('#sF').oninput=e=>{opt.fov=+e.target.value;$('#vF').textContent=opt.fov;saveOpt();};
+$('#sZ').oninput=e=>{opt.horizon=+e.target.value;$('#vZ').textContent=opt.horizon;saveOpt();};
+$('#kSnap').onchange=e=>{opt.snap=e.target.checked;saveOpt();};
+$('#kVoice').onchange=e=>{opt.voice=e.target.checked;saveOpt();};
+$('#kDbg').onchange=e=>{opt.debug=e.target.checked;saveOpt();};
+$('#bCenter').onclick=()=>{
+  if(S.lane.L&&S.lane.R&&S.lane.cl!=null){opt.center=S.lane.cl;saveOpt();S.msg='차선 중앙 보정 완료';setTimeout(()=>{S.msg='';},1500);}
+  else{S.msg='두 차선이 모두 인식될 때 눌러주세요';setTimeout(()=>{S.msg='';},2000);}
+  $('#sheet').style.display='none';
+};
+$('#bStop').onclick=()=>location.reload();
+
+let simTimer=null,simS=0;
+function pointAtS(R,s){
+  let i=0;const n=R.xy.length-1;
+  while(i<n-1&&R.cum[i+1]<s)i++;
+  const t=clamp((s-R.cum[i])/(R.len[i]||1),0,1);
+  return{x:R.xy[i].x+(R.xy[i+1].x-R.xy[i].x)*t,y:R.xy[i].y+(R.xy[i+1].y-R.xy[i].y)*t};
+}
+$('#bSim').onclick=()=>{
+  const R=S.route;
+  $('#sheet').style.display='none';
+  if(!R){S.msg='목적지를 설정한 뒤 사용할 수 있습니다';setTimeout(()=>{S.msg='';},2000);return;}
+  S.sim=!S.sim;
+  if(S.sim){
+    simS=S.sMeas||0;
+    S.msg='시뮬레이션 주행 중 (40km/h)';
+    simTimer=setInterval(()=>{
+      const Rt=S.route;if(!Rt)return;
+      simS=Math.min(Rt.total,simS+11*0.2);
+      const a=pointAtS(Rt,simS),b=pointAtS(Rt,Math.min(Rt.total,simS+5));
+      const hdg=norm360(Math.atan2(b.x-a.x,b.y-a.y)/D2R);
+      handlePos({lat:Rt.ref.lat+a.y/110574,lon:Rt.ref.lon+a.x/Rt.k,acc:3,speed:11,heading:hdg});
+    },200);
+  }else{
+    clearInterval(simTimer);S.msg='';
+  }
+};
+syncSheet();
+</script>
+</body>
+</html>
