@@ -18,7 +18,8 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 #bDist{font-size:30px;font-weight:800}
 #bText{font-size:16px;opacity:.95}
 #bSub{font-size:12px;opacity:.65;margin-top:2px}
-#chips{bottom:max(14px,env(safe-area-inset-bottom));display:none;justify-content:center;gap:8px}
+#chips{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 54px);display:none;justify-content:center;gap:8px}
+#home{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:44px;height:44px;padding:0;border-radius:22px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:22px;display:none}
 #chips span{background:rgba(0,0,0,.55);border-radius:14px;padding:6px 12px;font-size:13px}
 #warn{position:fixed;left:50%;transform:translateX(-50%);top:36%;background:rgba(255,140,0,.9);color:#000;font-weight:800;font-size:18px;padding:10px 18px;border-radius:14px;display:none;pointer-events:none;text-align:center}
 #gear{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:44px;height:44px;border-radius:22px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:22px;display:none}
@@ -46,6 +47,7 @@ button.sec{background:#334}
 <div id="chips" class="hud"><span id="cGps"></span><span id="cSpd"></span><span id="cLane"></span></div>
 <div id="warn"></div>
 <button id="gear">⚙</button>
+<button id="home" aria-label="홈">🏠</button>
 
 <div id="sheet">
   <label>카메라 높이 <b id="vH"></b> m<input id="sH" type="range" min="0.8" max="2.4" step="0.05"></label>
@@ -58,7 +60,7 @@ button.sec{background:#334}
     <button id="bCenter" class="sec">차선 중앙 보정</button>
     <button id="bSim" class="sec">주행 시뮬레이션</button>
     <label class="fbtn">영상으로 테스트<input id="fVid2" type="file" accept="video/*" hidden></label>
-    <button id="bStop" class="sec">종료</button>
+    <button id="bStop" class="sec">홈으로</button>
     <button id="bClose">닫기</button>
   </div>
 </div>
@@ -367,7 +369,7 @@ function detectLanes(now){
     return{xt:xAt(y0),xb:xAt(y1)};
   };
   const pl=peak(5,35),pr=peak(55,85);
-  const MIN=24;
+  const MIN=18;
   let ln=pl.v>=MIN?lineFrom(pl):null;
   if(ln&&!(ln.xt>ln.xb&&ln.xb>-aw&&ln.xb<aw*0.85))ln=null;
   let rn=pr.v>=MIN?lineFrom(pr):null;
@@ -420,18 +422,27 @@ function drawLanes(){
   const sx=W/L.aw,sy=H/L.ah;
   const X=(ln,y)=>(ln.xt+(ln.xb-ln.xt)*(y-L.y0)/(L.y1-L.y0))*sx;
   const yTop=L.vp?Math.min(L.y0,L.vp.y+(L.y1-L.vp.y)*0.3):L.y0;
+  const yBot=L.ah;
   const warn=L.ratio!=null&&Math.abs(L.ratio)>0.3;
+  const col=warn?'255,170,40':'80,255,140';
   if(L.L&&L.R){
     ctx.beginPath();
-    ctx.moveTo(X(L.L,L.y1),L.y1*sy);ctx.lineTo(X(L.L,yTop),yTop*sy);
-    ctx.lineTo(X(L.R,yTop),yTop*sy);ctx.lineTo(X(L.R,L.y1),L.y1*sy);ctx.closePath();
-    ctx.fillStyle=warn?'rgba(255,150,0,.22)':'rgba(60,255,120,.18)';ctx.fill();
+    ctx.moveTo(X(L.L,yBot),yBot*sy);ctx.lineTo(X(L.L,yTop),yTop*sy);
+    ctx.lineTo(X(L.R,yTop),yTop*sy);ctx.lineTo(X(L.R,yBot),yBot*sy);ctx.closePath();
+    ctx.fillStyle=`rgba(${col},.28)`;ctx.fill();
+    ctx.setLineDash([14,12]);ctx.lineWidth=3;ctx.strokeStyle='rgba(255,255,255,.6)';
+    ctx.beginPath();
+    ctx.moveTo((X(L.L,yBot)+X(L.R,yBot))/2,yBot*sy);ctx.lineTo((X(L.L,yTop)+X(L.R,yTop))/2,yTop*sy);
+    ctx.stroke();ctx.setLineDash([]);
   }
-  ctx.lineWidth=5;ctx.lineCap='round';
-  ctx.strokeStyle=warn?'rgba(255,170,40,.95)':'rgba(80,255,140,.95)';
+  ctx.lineCap='round';
   for(const ln of [L.L,L.R]){
     if(!ln)continue;
-    ctx.beginPath();ctx.moveTo(X(ln,L.y1),L.y1*sy);ctx.lineTo(X(ln,yTop),yTop*sy);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(X(ln,yBot),yBot*sy);ctx.lineTo(X(ln,yTop),yTop*sy);
+    ctx.lineWidth=11;ctx.strokeStyle='rgba(0,0,0,.35)';ctx.stroke();
+    ctx.lineWidth=6;ctx.strokeStyle=`rgba(${col},.97)`;
+    ctx.shadowColor=`rgba(${col},.9)`;ctx.shadowBlur=14;ctx.stroke();
+    ctx.shadowBlur=0;
   }
 }
 function pcAt(pc,d){
@@ -514,7 +525,7 @@ function drawAR(now){
   if(t){
     const ang=Math.atan2(t.X,t.Z);
     const ok=Math.abs(ang/D2R)<8;
-    const ax=W/2,ay=H-110;
+    const ax=W/2,ay=H-140;
     ctx.save();ctx.translate(ax,ay);
     ctx.beginPath();ctx.arc(0,0,36,0,7);ctx.fillStyle='rgba(0,0,0,.45)';ctx.fill();
     ctx.rotate(ang);
@@ -543,7 +554,8 @@ function updateHud(now){
   const R=S.route,L=S.lane;
   $('#cGps').textContent=S.pos?`GPS ±${Math.round(S.pos.acc||0)}m`:'GPS 없음';
   $('#cSpd').textContent=S.pos?`${Math.round((S.pos.speed||0)*3.6)} km/h`:'';
-  $('#cLane').textContent=`차선 ${L.L?'◀':'–'} ${L.R?'▶':'–'}`;
+  $('#cLane').textContent=(L.L&&L.R)?'차선 인식 ◀ ▶':`차선 ${L.L?'◀ 왼쪽만':L.R?'오른쪽만 ▶':'탐색 중…'}`;
+  $('#cLane').style.background=(L.L&&L.R)?'rgba(30,160,80,.85)':(L.L||L.R)?'rgba(180,130,20,.85)':'rgba(0,0,0,.55)';
   let wm=S.msg||'';
   if(!wm&&L.ratio!=null&&Math.abs(L.ratio)>0.3&&(!S.pos||S.pos.speed>4))wm=L.ratio>0?'차선 왼쪽으로 치우침':'차선 오른쪽으로 치우침';
   const w=$('#warn');w.textContent=wm;w.style.display=wm?'block':'none';
@@ -586,7 +598,7 @@ function frame(now){
 }
 function enterApp(){
   $('#start').style.display='none';
-  $('#chips').style.display='flex';$('#gear').style.display='block';
+  $('#chips').style.display='flex';$('#gear').style.display='block';$('#home').style.display='block';
   S.ready=true;
   if(!S.loop){S.loop=true;requestAnimationFrame(frame);}
   try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{});}catch(e){}
@@ -666,7 +678,22 @@ $('#bCenter').onclick=()=>{
   else{S.msg='두 차선이 모두 인식될 때 눌러주세요';setTimeout(()=>{S.msg='';},2000);}
   $('#sheet').style.display='none';
 };
-$('#bStop').onclick=()=>location.reload();
+function goHome(){
+  clearInterval(simTimer);
+  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
+  if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;}
+  video.pause();video.srcObject=null;video.removeAttribute('src');video.load();
+  if(watchId!=null&&navigator.geolocation){navigator.geolocation.clearWatch(watchId);watchId=null;}
+  Object.assign(S,{ready:false,sim:false,pos:null,gpsHdg:null,compass:null,off:null,hdg:null,tangent:null,
+    route:null,dest:null,idx:0,sMeas:null,tMeas:0,speedMeas:0,sDraw:null,offCount:0,rerouting:false,
+    said:{},msg:'',lane:{L:null,R:null,vp:null,ratio:null,t:0},vpY:null,vpT:0,laneShift:null,laneShiftT:0,dbg:null});
+  ['#banner','#chips','#gear','#home','#sheet','#warn'].forEach(s=>{$(s).style.display='none';});
+  $('#results').innerHTML='';$('#startMsg').textContent='';
+  $('#start').style.display='flex';
+  starting=false;
+}
+$('#bStop').onclick=goHome;
+$('#home').onclick=goHome;
 
 let simTimer=null,simS=0;
 function pointAtS(R,s){
