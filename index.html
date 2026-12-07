@@ -21,15 +21,23 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 #bText{font-size:16px;opacity:.95}
 #bSub{font-size:12px;opacity:.65;margin-top:2px}
 #chips{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 54px);display:none;justify-content:center;gap:8px}
-#speed{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));display:none;background:rgba(10,20,40,.78);backdrop-filter:blur(8px);border-radius:16px;padding:8px 14px;text-align:center;min-width:88px;z-index:3;pointer-events:none}
-#speed b{display:block;font-size:40px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
-#speed span{font-size:12px;opacity:.7}
-#mapWrap{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));width:256px;height:256px;border-radius:16px;overflow:hidden;border:2px solid rgba(255,255,255,.85);display:none;z-index:3;isolation:isolate;background:#223;box-shadow:0 2px 10px rgba(0,0,0,.5)}
+#speed{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));display:none;background:rgba(10,20,40,.78);backdrop-filter:blur(8px);border-radius:16px;padding:10px 12px;text-align:center;width:168px;z-index:3;pointer-events:none}
+#speed b{display:block;font-size:80px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+#speed span{font-size:22px;opacity:.75}
+#mapWrap{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));width:var(--ms);height:var(--ms);border-radius:16px;overflow:hidden;border:2px solid rgba(255,255,255,.85);display:none;z-index:3;isolation:isolate;background:#223;box-shadow:0 2px 10px rgba(0,0,0,.5)}
 #mapWrap.big{width:min(92vw,520px);height:min(92vw,520px)}
-#map{width:100%;height:100%}
+#map{position:absolute;width:150%;height:150%;left:-25%;top:-25%;transform-origin:50% 50%;transition:transform .3s linear}
 #mapAttr{position:absolute;left:4px;bottom:2px;font-size:9px;color:#222;background:rgba(255,255,255,.7);padding:0 3px;border-radius:3px;z-index:1000;pointer-events:none}
-#meArrow{font-size:26px;color:#1e6bff;text-shadow:0 0 3px #fff,0 0 3px #fff;text-align:center;line-height:28px;width:28px;height:28px}
-@media (orientation:portrait){#banner{top:calc(max(10px,env(safe-area-inset-top)) + 272px)}}
+#meArrow{position:absolute;left:50%;top:50%;margin:-14px 0 0 -14px;z-index:1000;pointer-events:none;font-size:26px;color:#1e6bff;text-shadow:0 0 3px #fff,0 0 3px #fff;text-align:center;line-height:28px;width:28px;height:28px}
+.mb{position:absolute;right:6px;width:38px;height:38px;padding:0;border-radius:10px;border:0;background:rgba(0,0,0,.7);color:#fff;font-size:20px;z-index:1001}
+#camInfo{display:none;font-size:15px;font-weight:700;margin-top:4px;color:#ffd24d}
+@keyframes blinkRed{0%,100%{background:rgba(225,0,0,.95)}50%{background:rgba(10,20,40,.78)}}
+#speed.over{animation:blinkRed .5s infinite}
+@keyframes edgeRed{0%,100%{box-shadow:inset 0 0 0 0 rgba(255,0,0,0)}50%{box-shadow:inset 0 0 70px 16px rgba(255,0,0,.8)}}
+#overEdge{position:fixed;inset:0;pointer-events:none;z-index:2;display:none}
+#overEdge.on{display:block;animation:edgeRed .5s infinite}
+:root{--ms:min(256px,calc(100vw - 204px))}
+@media (orientation:portrait){#banner{top:calc(max(10px,env(safe-area-inset-top)) + var(--ms) + 12px)}}
 #home{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:44px;height:44px;padding:0;border-radius:22px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:22px;display:none}
 #chips span{background:rgba(0,0,0,.55);border-radius:14px;padding:6px 12px;font-size:13px}
 #warn{position:fixed;left:50%;transform:translateX(-50%);top:36%;background:rgba(255,140,0,.9);color:#000;font-weight:800;font-size:18px;padding:10px 18px;border-radius:14px;display:none;pointer-events:none;text-align:center}
@@ -56,8 +64,13 @@ button.sec{background:#334}
 
 <div id="banner" class="hud"><div class="bn"><div id="bIcon">↑</div><div><div id="bDist">--</div><div id="bText"></div><div id="bSub"></div></div></div></div>
 <div id="chips" class="hud"><span id="cGps"></span><span id="cLane"></span></div>
-<div id="speed"><b id="spdVal">--</b><span>km/h</span></div>
-<div id="mapWrap"><div id="map"></div><span id="mapAttr">© OpenStreetMap</span></div>
+<div id="speed"><b id="spdVal">--</b><span>km/h</span><div id="camInfo"></div></div>
+<div id="overEdge"></div>
+<div id="mapWrap"><div id="map"></div><div id="meArrow">▲</div>
+  <button class="mb" id="mZin" style="top:6px">＋</button>
+  <button class="mb" id="mZout" style="top:50px">－</button>
+  <button class="mb" id="mBig" style="top:94px">⤢</button>
+  <span id="mapAttr">© OpenStreetMap</span></div>
 <div id="warn"></div>
 <button id="gear">⚙</button>
 <button id="home" aria-label="홈">🏠</button>
@@ -69,6 +82,12 @@ button.sec{background:#334}
   <label class="ck"><input id="kSnap" type="checkbox"> 경로 표시를 현재 차선 중앙에 맞춤</label>
   <label class="ck"><input id="kVoice" type="checkbox"> 음성 안내</label>
   <label class="ck"><input id="kDbg" type="checkbox"> 차선 인식 디버그 표시</label>
+  <label>제한속도 정보가 없는 카메라의 기본 제한속도 <b id="vC"></b> km/h<input id="sC" type="range" min="30" max="110" step="10"></label>
+  <div class="row">
+    <label class="fbtn">단속카메라 CSV 불러오기<input id="fCam" type="file" accept=".csv,text/csv" hidden></label>
+    <button id="bCamTest" class="sec">단속 경고 테스트</button>
+  </div>
+  <div id="camCnt" style="font-size:12px;opacity:.7;margin-top:6px"></div>
   <div class="row">
     <button id="bCenter" class="sec">차선 중앙 보정</button>
     <button id="bSim" class="sec">주행 시뮬레이션</button>
@@ -105,7 +124,7 @@ addEventListener('resize',resize);resize();
 
 function loadOpt(){try{return JSON.parse(localStorage.getItem('arnavi')||'{}')}catch(e){return{}}}
 function saveOpt(){try{localStorage.setItem('arnavi',JSON.stringify(opt))}catch(e){}}
-const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true},loadOpt());
+const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true,camDef:60},loadOpt());
 const fovDeg=()=>opt.fov||(W>H?62:48);
 
 const S={
@@ -569,6 +588,7 @@ function updateHud(now){
   $('#cGps').textContent=S.pos?`GPS ±${Math.round(S.pos.acc||0)}m`:'GPS 없음';
   $('#spdVal').textContent=S.pos?Math.round((S.pos.speed||0)*3.6):'--';
   updateMap();
+  updateSpeedCam();
   $('#cLane').textContent=(L.L&&L.R)?'차선 인식 ◀ ▶':`차선 ${L.L?'◀ 왼쪽만':L.R?'오른쪽만 ▶':'탐색 중…'}`;
   $('#cLane').style.background=(L.L&&L.R)?'rgba(30,160,80,.85)':(L.L||L.R)?'rgba(180,130,20,.85)':'rgba(0,0,0,.55)';
   let wm=S.msg||'';
@@ -599,12 +619,11 @@ function updateHud(now){
 }
 
 /* ---------- 미니맵 (Leaflet + OpenStreetMap) ---------- */
-let map=null,meMarker=null,routeLine=null,destMarker=null,mapShown=false,mapExpanded=false;
+let map=null,routeLine=null,destMarker=null,mapShown=false,mapExpanded=false,mapZoom=17,mapAng=0;
 function initMap(){
   if(map||typeof L==='undefined')return;
   map=L.map('map',{zoomControl:false,attributionControl:false,dragging:false,touchZoom:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false}).setView([37.5665,126.978],17);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
-  meMarker=L.marker([0,0],{icon:L.divIcon({className:'',html:'<div id="meArrow">▲</div>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(map);
 }
 function updateMapRoute(){
   if(!map)return;
@@ -619,18 +638,120 @@ function updateMap(){
   const wrap=$('#mapWrap');
   if(!S.pos||typeof L==='undefined'){wrap.style.display='none';mapShown=false;return;}
   initMap();
-  if(!mapShown){wrap.style.display='block';mapShown=true;map.invalidateSize();updateMapRoute();}
-  const ll=[S.pos.lat,S.pos.lon];
-  meMarker.setLatLng(ll);
-  map.setView(ll,mapExpanded?16:17,{animate:false});
-  const a=document.getElementById('meArrow');
-  if(a)a.style.transform=`rotate(${Math.round(S.hdg==null?0:S.hdg)}deg)`;
+  if(!mapShown){wrap.style.display='block';mapShown=true;map.invalidateSize();updateMapRoute();updateMapCams();}
+  map.setView([S.pos.lat,S.pos.lon],mapZoom,{animate:false});
+  // 진행 방향이 항상 위쪽이 되도록 지도를 회전
+  mapAng+=angDiff(S.hdg==null?0:S.hdg,norm360(mapAng));
+  $('#map').style.transform=`rotate(${-mapAng}deg)`;
 }
-$('#mapWrap').onclick=()=>{
+function zoomMap(dz){
+  mapZoom=clamp(mapZoom+dz,12,19);
+  if(map&&S.pos)map.setView([S.pos.lat,S.pos.lon],mapZoom,{animate:false});
+}
+$('#mZin').onclick=()=>zoomMap(1);
+$('#mZout').onclick=()=>zoomMap(-1);
+$('#mBig').onclick=()=>{
   mapExpanded=!mapExpanded;
   $('#mapWrap').classList.toggle('big',mapExpanded);
-  if(map){map.invalidateSize();}
+  if(map)map.invalidateSize();
 };
+
+/* ---------- 과속 단속카메라 ---------- */
+let camAll=[],camOsm=[],camTest=[],camNear=[],camLayer=null,camFetchPos=null,camFetching=false,camNearPos=null,camDirty=true,camTry=-1e9;
+try{camAll=JSON.parse(localStorage.getItem('arnaviCams')||'[]');}catch(e){camAll=[];}
+async function fetchOsmCams(p){
+  if(camFetching)return;
+  camFetching=true;
+  try{
+    const q=`[out:json][timeout:15];(node["highway"="speed_camera"](around:4000,${p.lat},${p.lon});node["enforcement"="maxspeed"](around:4000,${p.lat},${p.lon}););out body;`;
+    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
+    const j=await r.json();
+    camOsm=j.elements.filter(e=>e.lat!=null).map(e=>[e.lat,e.lon,parseInt((e.tags&&e.tags.maxspeed)||'',10)||0]);
+    camFetchPos={lat:p.lat,lon:p.lon};
+    camDirty=true;
+  }catch(e){}
+  camFetching=false;
+}
+function parseCsv(text){
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(q){
+      if(ch==='"'){if(text[i+1]==='"'){cur+='"';i++;}else q=false;}
+      else cur+=ch;
+    }else if(ch==='"')q=true;
+    else if(ch===','){row.push(cur);cur='';}
+    else if(ch==='\n'){row.push(cur);rows.push(row);row=[];cur='';}
+    else if(ch!=='\r')cur+=ch;
+  }
+  if(cur||row.length){row.push(cur);rows.push(row);}
+  return rows;
+}
+async function loadCamCsv(file){
+  const buf=await file.arrayBuffer();
+  let text=new TextDecoder('utf-8').decode(buf);
+  if(!/위도|lat/i.test(text.slice(0,3000)))text=new TextDecoder('euc-kr').decode(buf);
+  const rows=parseCsv(text);
+  if(!rows.length)throw new Error('빈 파일입니다');
+  const h=rows[0].map(s=>s.trim().replace(/^\ufeff/,''));
+  const iLat=h.findIndex(s=>/위도|^lat/i.test(s));
+  const iLon=h.findIndex(s=>/경도|^lon|^lng/i.test(s));
+  const iLim=h.findIndex(s=>/제한속도|maxspeed|limit/i.test(s));
+  if(iLat<0||iLon<0)throw new Error('위도/경도 열을 찾지 못했습니다');
+  const out=[];
+  for(let r=1;r<rows.length;r++){
+    const la=parseFloat(rows[r][iLat]),lo=parseFloat(rows[r][iLon]);
+    if(isNaN(la)||isNaN(lo)||!la||!lo||Math.abs(la)>90||Math.abs(lo)>180)continue;
+    out.push([la,lo,iLim>=0?(parseInt(rows[r][iLim],10)||0):0]);
+  }
+  if(!out.length)throw new Error('유효한 좌표가 없습니다');
+  camAll=out;camDirty=true;
+  try{localStorage.setItem('arnaviCams',JSON.stringify(out));}catch(e){}
+  return out.length;
+}
+function updateMapCams(){
+  if(!map)return;
+  if(!camLayer)camLayer=L.layerGroup().addTo(map);
+  camLayer.clearLayers();
+  camNear.forEach(c=>L.circleMarker([c.lat,c.lon],{radius:6,color:'#fff',weight:2,fillColor:'#ff9500',fillOpacity:1}).addTo(camLayer));
+}
+function updateCams(now){
+  if(!camFetching&&(!camFetchPos||dist(camFetchPos,S.pos)>2000)&&now-camTry>30000){camTry=now;fetchOsmCams(S.pos);}
+  if(camDirty||!camNearPos||dist(camNearPos,S.pos)>300){
+    camDirty=false;camNearPos={lat:S.pos.lat,lon:S.pos.lon};
+    camNear=[...camAll,...camOsm,...camTest]
+      .filter(c=>dist(S.pos,{lat:c[0],lon:c[1]})<4000).slice(0,400)
+      .map(c=>({lat:c[0],lon:c[1],lim:c[2]||0}));
+    updateMapCams();
+  }
+  let act=null;
+  const moving=S.hdg!=null&&S.pos.speed>1.5;
+  for(const c of camNear){
+    const d=dist(S.pos,c);
+    if(d>500)continue;
+    if(moving){if(Math.abs(angDiff(bearing(S.pos,c),S.hdg))>50)continue;}
+    else if(d>150)continue;
+    if(!act||d<act.d)act={c,d};
+  }
+  return act;
+}
+function updateSpeedCam(){
+  const sp=$('#speed'),info=$('#camInfo'),edge=$('#overEdge');
+  const kmh=S.pos?Math.round((S.pos.speed||0)*3.6):0;
+  const act=S.pos?updateCams(performance.now()):null;
+  let over=false;
+  if(act){
+    const lim=act.c.lim||opt.camDef;
+    over=kmh>lim;
+    info.style.display='block';
+    info.textContent=`📷 ${lim}km/h · ${Math.round(act.d/10)*10}m`;
+    const key='cam'+act.c.lat.toFixed(5)+act.c.lon.toFixed(5);
+    if(!S.said[key]){S.said[key]=1;speak(`전방 ${lim}킬로 단속 구간입니다`);}
+    if(over&&!S.said[key+'o']){S.said[key+'o']=1;speak('과속입니다. 속도를 줄이세요');}
+  }else info.style.display='none';
+  sp.classList.toggle('over',over);
+  edge.classList.toggle('on',over);
+}
 
 /* ---------- 메인 루프 ---------- */
 let lastDet=0,lastHud=0;
@@ -713,6 +834,8 @@ function syncSheet(){
   $('#sF').value=fovDeg();$('#vF').textContent=Math.round(fovDeg());
   $('#sZ').value=opt.horizon;$('#vZ').textContent=opt.horizon;
   $('#kSnap').checked=!!opt.snap;$('#kVoice').checked=!!opt.voice;$('#kDbg').checked=!!opt.debug;
+  $('#sC').value=opt.camDef;$('#vC').textContent=opt.camDef;
+  $('#camCnt').textContent=`저장된 카메라 ${camAll.length}개 · 주변 OSM 카메라 ${camOsm.length}개`;
 }
 $('#gear').onclick=()=>{syncSheet();$('#sheet').style.display='block';};
 $('#bClose').onclick=()=>{$('#sheet').style.display='none';};
@@ -722,6 +845,30 @@ $('#sZ').oninput=e=>{opt.horizon=+e.target.value;$('#vZ').textContent=opt.horizo
 $('#kSnap').onchange=e=>{opt.snap=e.target.checked;saveOpt();};
 $('#kVoice').onchange=e=>{opt.voice=e.target.checked;saveOpt();};
 $('#kDbg').onchange=e=>{opt.debug=e.target.checked;saveOpt();};
+$('#sC').oninput=e=>{opt.camDef=+e.target.value;$('#vC').textContent=opt.camDef;saveOpt();};
+function flashMsg(t,ms){S.msg=t;setTimeout(()=>{if(S.msg===t)S.msg='';},ms||2500);}
+$('#fCam').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const n=await loadCamCsv(f);
+    syncSheet();flashMsg(`단속카메라 ${n}개를 불러왔습니다`);
+  }catch(err){flashMsg('CSV 오류: '+err.message,3500);}
+  $('#sheet').style.display='none';
+};
+$('#bCamTest').onclick=()=>{
+  let p=null;
+  if(S.route&&S.sDraw!=null){
+    const a=pointAtS(S.route,Math.min(S.route.total,S.sDraw+250));
+    p={lat:S.route.ref.lat+a.y/110574,lon:S.route.ref.lon+a.x/S.route.k};
+  }else if(S.pos&&S.hdg!=null){
+    const dx=Math.sin(S.hdg*D2R)*200,dy=Math.cos(S.hdg*D2R)*200;
+    p={lat:S.pos.lat+dy/110574,lon:S.pos.lon+dx/(111320*Math.cos(S.pos.lat*D2R))};
+  }
+  $('#sheet').style.display='none';
+  if(!p){flashMsg('위치와 진행 방향을 확인한 뒤 사용하세요');return;}
+  camTest.push([p.lat,p.lon,30]);camDirty=true;
+  flashMsg('테스트 카메라(제한 30km/h)를 전방에 추가했습니다',3500);
+};
 $('#bCenter').onclick=()=>{
   if(S.lane.L&&S.lane.R&&S.lane.cl!=null){opt.center=S.lane.cl;saveOpt();S.msg='차선 중앙 보정 완료';setTimeout(()=>{S.msg='';},1500);}
   else{S.msg='두 차선이 모두 인식될 때 눌러주세요';setTimeout(()=>{S.msg='';},2000);}
@@ -739,6 +886,8 @@ function goHome(){
   ['#banner','#chips','#gear','#home','#sheet','#warn','#speed','#mapWrap'].forEach(s=>{$(s).style.display='none';});
   mapShown=false;
   if(map){if(routeLine){map.removeLayer(routeLine);routeLine=null;}if(destMarker){map.removeLayer(destMarker);destMarker=null;}}
+  camNearPos=null;camNear=[];camTest=[];if(camLayer)camLayer.clearLayers();
+  $('#speed').classList.remove('over');$('#overEdge').classList.remove('on');$('#camInfo').style.display='none';
   $('#results').innerHTML='';$('#startMsg').textContent='';
   $('#start').style.display='flex';
   starting=false;
