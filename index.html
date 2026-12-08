@@ -76,9 +76,15 @@ button.sec{background:#334}
 <button id="home" aria-label="홈">🏠</button>
 
 <div id="sheet">
+  <label>사용할 카메라<select id="selCam" style="width:100%;margin-top:6px;padding:10px;border-radius:10px;background:#1a2438;color:#fff;border:0;font:inherit"></select></label>
   <label>카메라 높이 <b id="vH"></b> m<input id="sH" type="range" min="0.8" max="2.4" step="0.05"></label>
   <label>가로 화각 <b id="vF"></b>°<input id="sF" type="range" min="35" max="95" step="1"></label>
   <label>수평선 위치 보정 <b id="vZ"></b>%<input id="sZ" type="range" min="-20" max="20" step="1"></label>
+  <label>카메라 좌우 각도 보정 <b id="vY"></b>° <small style="opacity:.65">(+ = 카메라가 오른쪽을 향함)</small><input id="sY" type="range" min="-45" max="45" step="0.5"></label>
+  <div class="row" style="margin-top:0">
+    <button id="bYawAuto" class="sec">차선으로 자동 보정</button>
+    <button id="bYaw0" class="sec">0°로 초기화</button>
+  </div>
   <label class="ck"><input id="kSnap" type="checkbox"> 경로 표시를 현재 차선 중앙에 맞춤</label>
   <label class="ck"><input id="kVoice" type="checkbox"> 음성 안내</label>
   <label class="ck"><input id="kDbg" type="checkbox"> 차선 인식 디버그 표시</label>
@@ -124,7 +130,7 @@ addEventListener('resize',resize);resize();
 
 function loadOpt(){try{return JSON.parse(localStorage.getItem('arnavi')||'{}')}catch(e){return{}}}
 function saveOpt(){try{localStorage.setItem('arnavi',JSON.stringify(opt))}catch(e){}}
-const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true,camDef:60},loadOpt());
+const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true,camDef:60,yaw:0,camId:''},loadOpt());
 const fovDeg=()=>opt.fov||(W>H?62:48);
 
 const S={
@@ -133,7 +139,7 @@ const S={
   route:null,dest:null,idx:0,sMeas:null,tMeas:0,speedMeas:0,sDraw:null,
   offCount:0,rerouting:false,said:{},msg:'',
   lane:{L:null,R:null,vp:null,ratio:null,t:0},
-  vpY:null,vpT:0,laneShift:null,laneShiftT:0,dbg:null
+  vpY:null,vpX:null,vpT:0,laneShift:null,laneShiftT:0,dbg:null
 };
 
 /* ---------- 기본 계산 ---------- */
@@ -166,11 +172,48 @@ async function askOrientation(){
   addEventListener('deviceorientation',onOri,true);
 }
 let camStream=null;
+function openStream(id){
+  const base={width:{ideal:1280},height:{ideal:720}};
+  const v=id?Object.assign({deviceId:{exact:id}},base):Object.assign({facingMode:{ideal:'environment'}},base);
+  return navigator.mediaDevices.getUserMedia({video:v,audio:false});
+}
 async function startCamera(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('카메라를 쓸 수 없습니다. HTTPS 주소로 접속하세요.');
-  camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  try{camStream=await openStream(opt.camId);}
+  catch(e){
+    if(opt.camId){opt.camId='';saveOpt();camStream=await openStream('');}
+    else throw e;
+  }
   video.srcObject=camStream;
   await video.play();
+  listCameras();
+}
+async function listCameras(){
+  try{
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    const sel=$('#selCam');sel.innerHTML='';
+    const tr=camStream&&camStream.getVideoTracks()[0];
+    const cur=tr&&tr.getSettings?tr.getSettings().deviceId:'';
+    devs.forEach((d,i)=>{
+      const o=document.createElement('option');
+      o.value=d.deviceId;o.textContent=d.label||('카메라 '+(i+1));
+      if(d.deviceId===cur)o.selected=true;
+      sel.append(o);
+    });
+  }catch(e){}
+}
+async function switchCamera(id){
+  try{
+    if(camStream)camStream.getTracks().forEach(t=>t.stop());
+    camStream=await openStream(id);
+    video.srcObject=camStream;await video.play();
+    opt.camId=id;saveOpt();
+    flashMsg('카메라를 변경했습니다. 화각이 다르면 ⚙에서 화각을 조정하세요',3500);
+  }catch(e){
+    flashMsg('카메라 전환 실패: '+e.message,3500);
+    try{camStream=await openStream('');video.srcObject=camStream;await video.play();}catch(e2){}
+  }
+  listCameras();
 }
 let watchId=null,firstFix=null;
 function startGps(){
@@ -425,8 +468,9 @@ function detectLanes(now){
       const vy=y0+dy,vx=L.L.xt+sL*dy;
       if(vy>0.05*ah&&vy<y0){
         L.vp={x:vx,y:vy};
-        const vyS=vy*H/ah;
+        const vyS=vy*H/ah,vxS=vx*W/aw;
         S.vpY=S.vpY==null?vyS:S.vpY+(vyS-S.vpY)*0.08;
+        S.vpX=S.vpX==null?vxS:S.vpX+(vxS-S.vpX)*0.08;
         S.vpT=now;
       }
     }
@@ -493,7 +537,8 @@ function drawAR(now){
   const o=ahead[0],q=ahead[Math.min(5,ahead.length-1)];
   S.tangent=norm360(Math.atan2(q.x-o.x,q.y-o.y)/D2R);
   if(S.hdg==null)return;
-  const sn=Math.sin(S.hdg*D2R),cs=Math.cos(S.hdg*D2R);
+  const hc=S.hdg+(opt.yaw||0);
+  const sn=Math.sin(hc*D2R),cs=Math.cos(hc*D2R);
   const F=(W/2)/Math.tan(fovDeg()/2*D2R),cx=W/2,hy=horizonY(now),camH=opt.camH,zn=0.9;
   const pc=ahead.map(p=>{const e=p.x-o.x,n=p.y-o.y;return{X:e*cs-n*sn,Z:e*sn+n*cs};});
   const shiftPx=(opt.snap&&S.laneShift!=null&&now-S.laneShiftT<1500)?S.laneShift:0;
@@ -835,6 +880,7 @@ function syncSheet(){
   $('#sZ').value=opt.horizon;$('#vZ').textContent=opt.horizon;
   $('#kSnap').checked=!!opt.snap;$('#kVoice').checked=!!opt.voice;$('#kDbg').checked=!!opt.debug;
   $('#sC').value=opt.camDef;$('#vC').textContent=opt.camDef;
+  $('#sY').value=opt.yaw||0;$('#vY').textContent=(+opt.yaw||0).toFixed(1);
   $('#camCnt').textContent=`저장된 카메라 ${camAll.length}개 · 주변 OSM 카메라 ${camOsm.length}개`;
 }
 $('#gear').onclick=()=>{syncSheet();$('#sheet').style.display='block';};
@@ -846,6 +892,20 @@ $('#kSnap').onchange=e=>{opt.snap=e.target.checked;saveOpt();};
 $('#kVoice').onchange=e=>{opt.voice=e.target.checked;saveOpt();};
 $('#kDbg').onchange=e=>{opt.debug=e.target.checked;saveOpt();};
 $('#sC').oninput=e=>{opt.camDef=+e.target.value;$('#vC').textContent=opt.camDef;saveOpt();};
+$('#selCam').onchange=e=>switchCamera(e.target.value);
+$('#sY').oninput=e=>{opt.yaw=+e.target.value;$('#vY').textContent=opt.yaw.toFixed(1);saveOpt();};
+$('#bYaw0').onclick=()=>{opt.yaw=0;saveOpt();syncSheet();};
+$('#bYawAuto').onclick=()=>{
+  const L=S.lane;
+  $('#sheet').style.display='none';
+  if(!(L.L&&L.R&&S.vpX!=null&&performance.now()-S.vpT<1500)){
+    flashMsg('직선 도로에서 두 차선이 모두 인식될 때 눌러주세요',3500);return;
+  }
+  const F=(W/2)/Math.tan(fovDeg()/2*D2R);
+  const y=-Math.atan((S.vpX-W/2)/F)/D2R;
+  opt.yaw=clamp(Math.round(y*2)/2,-45,45);saveOpt();
+  flashMsg(`카메라 각도를 ${opt.yaw}°로 보정했습니다`,3000);
+};
 function flashMsg(t,ms){S.msg=t;setTimeout(()=>{if(S.msg===t)S.msg='';},ms||2500);}
 $('#fCam').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
@@ -882,7 +942,7 @@ function goHome(){
   if(watchId!=null&&navigator.geolocation){navigator.geolocation.clearWatch(watchId);watchId=null;}
   Object.assign(S,{ready:false,sim:false,pos:null,gpsHdg:null,compass:null,off:null,hdg:null,tangent:null,
     route:null,dest:null,idx:0,sMeas:null,tMeas:0,speedMeas:0,sDraw:null,offCount:0,rerouting:false,
-    said:{},msg:'',lane:{L:null,R:null,vp:null,ratio:null,t:0},vpY:null,vpT:0,laneShift:null,laneShiftT:0,dbg:null});
+    said:{},msg:'',lane:{L:null,R:null,vp:null,ratio:null,t:0},vpY:null,vpX:null,vpT:0,laneShift:null,laneShiftT:0,dbg:null});
   ['#banner','#chips','#gear','#home','#sheet','#warn','#speed','#mapWrap'].forEach(s=>{$(s).style.display='none';});
   mapShown=false;
   if(map){if(routeLine){map.removeLayer(routeLine);routeLine=null;}if(destMarker){map.removeLayer(destMarker);destMarker=null;}}
