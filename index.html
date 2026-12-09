@@ -91,7 +91,8 @@ button.sec{background:#334}
   </div>
   <label class="ck"><input id="kSnap" type="checkbox"> 경로 표시를 현재 차선 중앙에 맞춤</label>
   <label class="ck"><input id="kVoice" type="checkbox"> 음성 안내</label>
-  <label class="ck"><input id="kAuto" type="checkbox"> 카메라 각도 자동 보정</label>
+  <label class="ck"><input id="kGuide" type="checkbox"> 중앙 기준선(수직·수평) 표시</label>
+  <label class="ck"><input id="kAuto" type="checkbox"> 카메라 각도 자동 보정 (수직 기준선에 맞춤)</label>
   <label>자동 보정 기준<select id="selYawSrc" style="width:100%;margin-top:6px;padding:10px;border-radius:10px;background:#1a2438;color:#fff;border:0;font:inherit">
     <option value="car">앞차량을 화면 중앙으로</option>
     <option value="both">앞차량 + 차선</option>
@@ -140,7 +141,7 @@ addEventListener('resize',resize);resize();
 
 function loadOpt(){try{return JSON.parse(localStorage.getItem('arnavi')||'{}')}catch(e){return{}}}
 function saveOpt(){try{localStorage.setItem('arnavi',JSON.stringify(opt))}catch(e){}}
-const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true,camDef:60,yaw:0,camId:'',cfov:0,autoYaw:true,yawSrc:'car'},loadOpt());
+const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true,camDef:60,yaw:0,camId:'',cfov:0,autoYaw:true,yawSrc:'car',guide:true,hz:0,imgX:0},loadOpt());
 const isIPad=/iPad|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
 // 카메라 영상 전체 기준 가로 화각(추정값). 렌즈 이름으로 광각/초광각을 구분
 function autoFov(){
@@ -412,7 +413,7 @@ function updateHeading(){
   S.hdg=S.hdg==null?target:norm360(S.hdg+angDiff(target,S.hdg)*0.12);
 }
 function horizonY(now){
-  let base=H*0.45;
+  let base=H*(opt.hz||0.45);
   if(S.vpY!=null&&now-S.vpT<3000)base=clamp(S.vpY,H*0.2,H*0.65);
   return base+opt.horizon/100*H;
 }
@@ -524,6 +525,9 @@ function detectLanes(now){
         L.vp={x:vx,y:vy};
         const vyS=vy*H/ah,vxS=vx*W/aw;
         S.vpY=S.vpY==null?vyS:S.vpY+(vyS-S.vpY)*0.08;
+        // 수평선 높이도 자동 학습해서 저장 (수평 기준선 보정)
+        opt.hz=clamp((opt.hz||0.45)+(vyS/H-(opt.hz||0.45))*0.02,0.2,0.65);
+        if(now-(S.hzSave||0)>5000){S.hzSave=now;saveOpt();}
         S.vpX=S.vpX==null?vxS:S.vpX+(vxS-S.vpX)*0.08;
         S.vpT=now;
       }
@@ -776,6 +780,26 @@ function drawAR(now){
     if(Math.abs(ang/D2R)>60)txt('경로 방향이 다릅니다',W/2,ay-54,15,'#ffc53d');
   }
 }
+// 화면 중앙 수직·수평 기준선 + 인식된 소실점/기준 차량 위치 표시
+function drawGuide(now){
+  if(!opt.guide)return;
+  ctx.save();
+  ctx.setLineDash([10,8]);ctx.lineWidth=1.5;ctx.strokeStyle='rgba(255,255,255,.6)';
+  ctx.beginPath();ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.moveTo(0,H/2);ctx.lineTo(W,H/2);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();ctx.arc(W/2,H/2,9,0,7);ctx.stroke();
+  const mark=(x,y,col)=>{
+    ctx.strokeStyle=col;ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(x-12,y);ctx.lineTo(x+12,y);ctx.moveTo(x,y-12);ctx.lineTo(x,y+12);ctx.stroke();
+    ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(W/2,y);ctx.stroke();
+  };
+  const L=S.lane;
+  if(opt.autoYaw&&opt.yawSrc!=='car'&&L.vpx!=null&&L.aw&&now-L.t<1500&&S.vpY!=null)
+    mark(L.vpx*W/L.aw,S.vpY,'#ff4dff');
+  const c=S.car;
+  if(opt.autoYaw&&opt.yawSrc!=='lane'&&c&&now-c.t<1200)mark(c.x+c.w/2,c.y+c.h/2,'#4de1ff');
+  ctx.restore();
+}
 function drawDebug(){
   if(!opt.debug)return;
   const L=S.lane;
@@ -990,7 +1014,7 @@ function frame(now){
     lastCar=now;
     if(opt.autoYaw&&opt.yawSrc!=='lane'){if(cocoModel)detectCar(now);else loadCoco();}
   }
-  drawLanes();drawCar(now);drawAR(now);drawDebug();
+  drawLanes();drawGuide(now);drawCar(now);drawAR(now);drawDebug();
   if(now-lastHud>250){lastHud=now;updateHud(now);}
 }
 function enterApp(){
@@ -1064,6 +1088,7 @@ function syncSheet(){
   $('#sC').value=opt.camDef;$('#vC').textContent=opt.camDef;
   $('#sY').value=opt.yaw||0;$('#vY').textContent=(+opt.yaw||0).toFixed(1);
   $('#kAuto').checked=!!opt.autoYaw;$('#selYawSrc').value=opt.yawSrc||'car';
+  $('#kGuide').checked=!!opt.guide;
   $('#sX').value=opt.imgX||0;$('#vX').textContent=opt.imgX||0;
   { const tr=camStream&&camStream.getVideoTracks()[0],st=tr&&tr.getSettings?tr.getSettings():{};
     $('#vidInfo').textContent=`영상 ${video.videoWidth||'-'}×${video.videoHeight||'-'} · 화면 ${innerWidth}×${innerHeight} · 보정각 ${(+opt.yaw||0).toFixed(1)}° · ${st.facingMode||''} ${tr?tr.label:''}`; }
@@ -1089,6 +1114,7 @@ $('#sC').oninput=e=>{opt.camDef=+e.target.value;$('#vC').textContent=opt.camDef;
 $('#selCam').onchange=e=>switchCamera(e.target.value);
 $('#sY').oninput=e=>{opt.yaw=+e.target.value;opt.autoYaw=false;$('#kAuto').checked=false;$('#vY').textContent=opt.yaw.toFixed(1);saveOpt();};
 $('#kAuto').onchange=e=>{opt.autoYaw=e.target.checked;S.yawBuf=[];saveOpt();};
+$('#kGuide').onchange=e=>{opt.guide=e.target.checked;saveOpt();};
 $('#sX').oninput=e=>{opt.imgX=+e.target.value;$('#vX').textContent=opt.imgX;saveOpt();};
 $('#selYawSrc').onchange=e=>{opt.yawSrc=e.target.value;S.yawBuf=[];saveOpt();};
 $('#bYawCar').onclick=()=>{
