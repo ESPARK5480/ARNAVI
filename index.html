@@ -93,6 +93,7 @@ button.sec{background:#334}
   </div>
   <label class="ck"><input id="kSnap" type="checkbox"> 경로 표시를 현재 차선 중앙에 맞춤</label>
   <label class="ck"><input id="kVoice" type="checkbox"> 음성 안내</label>
+  <label class="ck"><input id="kFit" type="checkbox"> 카메라 영상 전체 보기 (화각 잘림 없음, 남는 곳은 검정)</label>
   <label class="ck"><input id="kGuide" type="checkbox"> 중앙 기준선(수직·수평) 표시</label>
   <label class="ck"><input id="kAuto" type="checkbox"> 카메라 각도 자동 보정 (수직 기준선에 맞춤)</label>
   <label>자동 보정 기준<select id="selYawSrc" style="width:100%;margin-top:6px;padding:10px;border-radius:10px;background:#1a2438;color:#fff;border:0;font:inherit">
@@ -146,7 +147,7 @@ addEventListener('resize',resize);resize();
 
 function loadOpt(){try{return JSON.parse(localStorage.getItem('arnavi')||'{}')}catch(e){return{}}}
 function saveOpt(){try{localStorage.setItem('arnavi',JSON.stringify(opt))}catch(e){}}
-const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true,camDef:60,yaw:0,camId:'',cfov:0,autoYaw:true,yawSrc:'car',guide:true,hz:0,imgX:0,offs:{}},loadOpt());
+const opt=Object.assign({camH:1.3,fov:0,horizon:0,snap:true,debug:false,center:0,voice:true,camDef:60,yaw:0,camId:'',cfov:0,autoYaw:true,yawSrc:'car',guide:true,hz:0,imgX:0,offs:{},fit:'contain'},loadOpt());
 const isIPad=/iPad|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
 // 카메라 영상 전체 기준 가로 화각(추정값). 렌즈 이름으로 광각/초광각을 구분
 // 가로/세로 방향 판별 (영상 크기 기준, 없으면 화면 크기 기준)
@@ -182,10 +183,11 @@ function setOff(v){
 }
 // 화면(cover 크롭) 기준 실제 표시 화각: 영상이 좌우로 잘리면 그만큼 화각이 줄어든다
 function fovDeg(){
-  const full=fullFov(),vw=video.videoWidth;
-  if(!vw||!crop.sw)return full;
-  const r=Math.min(1,crop.sw/vw);
-  return 2*Math.atan(Math.tan(full/2*D2R)*r)/D2R;
+  const full=fullFov();
+  if(!disp.fw)return full;
+  // 화면에 그려진 영상 폭(disp.fw)으로 초점거리(px)를 구하고, 화면 폭이 담는 각도를 계산
+  const Fpx=(disp.fw/2)/Math.tan(full/2*D2R);
+  return Math.min(175,2*Math.atan((W/2)/Fpx)/D2R);
 }
 
 const S={
@@ -452,10 +454,18 @@ function horizonY(now){
 const TH=[];for(let b=0;b<90;b++)TH.push([Math.cos(b*2*D2R),Math.sin(b*2*D2R)]);
 let acc=null;
 const crop={sx:0,sy:0,sw:1,sh:1};
+// 영상이 화면에 놓이는 방식: 원본 영역(sx..)을 화면 영역(dx..)에 그린다. fw = 영상 전체가 그려졌을 때의 폭(px)
+const disp={sx:0,sy:0,sw:1,sh:1,dx:0,dy:0,dw:1,dh:1,fw:0};
+// 화면(W×H) 배치 그대로 cw×ch 캔버스에 영상을 그린다 (빈 곳은 검정)
+function paintVideo(c,cw,ch){
+  const k=cw/W,ky=ch/H;
+  c.fillStyle='#000';c.fillRect(0,0,cw,ch);
+  c.drawImage(video,disp.sx,disp.sy,disp.sw,disp.sh,disp.dx*k,disp.dy*ky,disp.dw*k,disp.dh*ky);
+}
 function detectLanes(now){
   const aw=160,ah=Math.max(60,Math.round(160*H/W));
   if(an.width!==aw||an.height!==ah){an.width=aw;an.height=ah;}
-  actx.drawImage(video,crop.sx,crop.sy,crop.sw,crop.sh,0,0,aw,ah);
+  paintVideo(actx,aw,ah);
   const d=actx.getImageData(0,0,aw,ah).data;
   const g=new Uint8Array(aw*ah);
   // 흑백 변환 + 노란색(중앙선) 강조
@@ -702,7 +712,7 @@ async function detectCar(now){
   try{
     const cw=320,ch=Math.round(320*H/W);
     if(dc.width!==cw||dc.height!==ch){dc.width=cw;dc.height=ch;}
-    dctx.drawImage(video,crop.sx,crop.sy,crop.sw,crop.sh,0,0,cw,ch);
+    paintVideo(dctx,cw,ch);
     const res=await cocoModel.detect(dc,8,0.4);
     const hy=horizonY(performance.now())/H*ch;
     let best=null;
@@ -1085,11 +1095,19 @@ let lastDet=0,lastHud=0;
 function frame(now){
   requestAnimationFrame(frame);
   if(video.readyState<2||!video.videoWidth){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);return;}
-  const vw=video.videoWidth,vh=video.videoHeight,sc=Math.max(W/vw,H/vh);
-  crop.sw=W/sc;crop.sh=H/sc;
-  { const sl=(vw-crop.sw)/2;crop.sx=sl+clamp((opt.imgX||0)/100,-1,1)*sl; }
-  crop.sy=(vh-crop.sh)/2;
-  ctx.drawImage(video,crop.sx,crop.sy,crop.sw,crop.sh,0,0,W,H);
+  const vw=video.videoWidth,vh=video.videoHeight;
+  if(opt.fit!=='cover'){
+    // 전체 보기: 영상 전체(화각 100%)를 화면 안에 맞춰 넣고 남는 곳은 검정
+    const sc=Math.min(W/vw,H/vh);
+    disp.sx=0;disp.sy=0;disp.sw=vw;disp.sh=vh;
+    disp.dw=vw*sc;disp.dh=vh*sc;disp.dx=(W-disp.dw)/2;disp.dy=(H-disp.dh)/2;disp.fw=disp.dw;
+  }else{
+    // 꽉 채우기: 화면을 가득 채우되 영상 일부가 잘림
+    const sc=Math.max(W/vw,H/vh),cw=W/sc,chh=H/sc,sl=(vw-cw)/2;
+    disp.sw=cw;disp.sh=chh;disp.sx=sl+clamp((opt.imgX||0)/100,-1,1)*sl;disp.sy=(vh-chh)/2;
+    disp.dx=0;disp.dy=0;disp.dw=W;disp.dh=H;disp.fw=vw*sc;
+  }
+  paintVideo(ctx,W,H);
   if(now-lastDet>70){lastDet=now;try{detectLanes(now);}catch(e){}}
   updateHeading();updateSDraw(now);
   if(now-lastCar>400){
@@ -1174,7 +1192,7 @@ function syncSheet(){
   $('#sC').value=opt.camDef;$('#vC').textContent=opt.camDef;
   $('#sY').value=opt.yaw||0;$('#vY').textContent=(+opt.yaw||0).toFixed(1);
   $('#kAuto').checked=!!opt.autoYaw;$('#selYawSrc').value=opt.yawSrc||'car';
-  $('#kGuide').checked=!!opt.guide;
+  $('#kGuide').checked=!!opt.guide;$('#kFit').checked=opt.fit!=='cover';
   $('#sX').value=opt.imgX||0;$('#vX').textContent=opt.imgX||0;
   { const tr=camStream&&camStream.getVideoTracks()[0],st=tr&&tr.getSettings?tr.getSettings():{};
     $('#vidInfo').textContent=`${isLand()?'가로':'세로'} 모드(${oriAngle()}°) · 영상 ${video.videoWidth||'-'}×${video.videoHeight||'-'} · 화면 ${innerWidth}×${innerHeight} · 보정각 ${(+opt.yaw||0).toFixed(1)}° · ${st.facingMode||''} ${tr?tr.label:''}`; }
@@ -1200,6 +1218,7 @@ $('#sC').oninput=e=>{opt.camDef=+e.target.value;$('#vC').textContent=opt.camDef;
 $('#selCam').onchange=e=>switchCamera(e.target.value);
 $('#sY').oninput=e=>{opt.yaw=+e.target.value;opt.autoYaw=false;$('#kAuto').checked=false;$('#vY').textContent=opt.yaw.toFixed(1);saveOpt();};
 $('#kAuto').onchange=e=>{opt.autoYaw=e.target.checked;S.yawBuf=[];saveOpt();};
+$('#kFit').onchange=e=>{opt.fit=e.target.checked?'contain':'cover';saveOpt();};
 $('#kGuide').onchange=e=>{opt.guide=e.target.checked;saveOpt();};
 $('#sX').oninput=e=>{opt.imgX=+e.target.value;$('#vX').textContent=opt.imgX;saveOpt();};
 $('#front').onclick=setFront;
