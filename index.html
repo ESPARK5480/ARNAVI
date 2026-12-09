@@ -38,6 +38,7 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 #overEdge.on{display:block;animation:edgeRed .5s infinite}
 :root{--ms:min(256px,calc(100vw - 204px))}
 @media (orientation:portrait) and (max-width:600px){#banner{top:calc(max(10px,env(safe-area-inset-top)) + var(--ms) + 12px)}}
+#front{position:fixed;left:calc(max(12px,env(safe-area-inset-left)) + 54px);bottom:max(14px,env(safe-area-inset-bottom));height:44px;padding:0 14px;border-radius:22px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:15px;display:none}
 #home{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:44px;height:44px;padding:0;border-radius:22px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:22px;display:none}
 #chips span{background:rgba(0,0,0,.55);border-radius:14px;padding:6px 12px;font-size:13px}
 #warn{position:fixed;left:50%;transform:translateX(-50%);top:36%;background:rgba(255,140,0,.9);color:#000;font-weight:800;font-size:18px;padding:10px 18px;border-radius:14px;display:none;pointer-events:none;text-align:center}
@@ -74,6 +75,7 @@ button.sec{background:#334}
 <div id="warn"></div>
 <button id="gear">⚙</button>
 <button id="home" aria-label="홈">🏠</button>
+<button id="front">🎯 정면 지정</button>
 
 <div id="sheet">
   <label>사용할 카메라<select id="selCam" style="width:100%;margin-top:6px;padding:10px;border-radius:10px;background:#1a2438;color:#fff;border:0;font:inherit"></select></label>
@@ -96,7 +98,9 @@ button.sec{background:#334}
   <label>자동 보정 기준<select id="selYawSrc" style="width:100%;margin-top:6px;padding:10px;border-radius:10px;background:#1a2438;color:#fff;border:0;font:inherit">
     <option value="car">앞차량을 화면 중앙으로</option>
     <option value="both">앞차량 + 차선</option>
-    <option value="lane">차선·중앙선만</option></select></label>
+    <option value="lane">차선·중앙선만</option>
+    <option value="ref">수동 정면 기준 (방향 센서)</option></select></label>
+  <div class="row" style="margin-top:0"><button id="bFront2">🎯 지금 화면 중앙을 정면으로 지정</button></div>
   <div class="row" style="margin-top:0"><button id="bYawCar" class="sec">지금 앞차량 기준으로 보정</button></div>
   <label class="ck"><input id="kDbg" type="checkbox"> 차선 인식 디버그 표시</label>
   <label>제한속도 정보가 없는 카메라의 기본 제한속도 <b id="vC"></b> km/h<input id="sC" type="range" min="30" max="110" step="10"></label>
@@ -122,6 +126,7 @@ button.sec{background:#334}
   <div id="results"></div>
   <button id="btnLane" class="sec">목적지 없이 차선 인식만 시작</button>
   <label class="fbtn" style="text-align:center">영상 파일로 차선 인식 테스트<input id="fVid" type="file" accept="video/*" hidden></label>
+  <label class="fbtn" style="text-align:center">📷 카메라 앱으로 촬영해서 분석 (실시간 아님)<input id="fVid3" type="file" accept="video/*" capture="environment" hidden></label>
   <div id="startMsg"></div>
 </div>
 
@@ -589,11 +594,46 @@ const yawFromX=nx=>{ // 화면 가로 위치(0~1)에 있는 "정면 기준점"�
 // 차선(소실점) 기준 보정
 function autoYaw(now,aw){
   const L=S.lane;
-  if(!opt.autoYaw||opt.yawSrc==='car'||L.vpx==null||yawGate())return;
+  if(!opt.autoYaw||!useLane()||L.vpx==null||yawGate())return;
   if(L.ratio!=null&&Math.abs(L.ratio)>0.35)return; // 차선 변경/쏠림 제외
   const nx=L.vpx/aw;
   if(Math.abs(nx-0.5)>0.45)return;
   pushYaw(yawFromX(nx),now);
+}
+
+/* ---------- 수동 정면 지정 + 방향 센서 자동 보정 ---------- */
+const useCar=()=>opt.yawSrc==='car'||opt.yawSrc==='both';
+const useLane=()=>opt.yawSrc==='lane'||opt.yawSrc==='both';
+function setFront(){
+  $('#sheet').style.display='none';
+  if(S.compass==null){flashMsg('방향 센서 값이 없어 정면 지정을 할 수 없습니다. 센서 권한을 허용했는지 확인하세요',4000);return;}
+  opt.yaw=0;S.yawBuf=[];
+  S.ref={compass:S.compass,yaw0:0};
+  let note='정지 상태 기준';
+  if(S.pos&&S.pos.speed>5&&S.gpsHdg!=null&&straightNow()){
+    opt.refB=angDiff(S.compass,S.gpsHdg);note='주행 기준 포함';
+  }else opt.refB=null;
+  opt.yawSrc='ref';opt.autoYaw=true;saveOpt();
+  syncSheet();
+  flashMsg(`화면 중앙을 차량 정면으로 지정했습니다 (${note})`,3500);
+}
+// 정면 지정 이후: 주행 중엔 (나침반 - GPS 진행 방향) 변화, 정지 중엔 나침반 변화로 각도를 자동 보정
+function sensorYaw(now){
+  if(opt.yawSrc!=='ref'||!opt.autoYaw||S.compass==null||S.sim)return;
+  let target=null;
+  const moving=S.pos&&S.pos.speed>5&&S.gpsHdg!=null&&straightNow();
+  if(moving){
+    const raw=angDiff(S.compass,S.gpsHdg);
+    if(opt.refB==null)opt.refB=raw-(opt.yaw||0);
+    target=raw-opt.refB;
+    S.ref={compass:S.compass,yaw0:opt.yaw||0};
+  }else if(!S.pos||S.pos.speed<1.5){
+    if(S.ref)target=(S.ref.yaw0||0)+angDiff(S.compass,S.ref.compass);
+  }
+  if(target==null)return;
+  opt.yaw=clamp((opt.yaw||0)+(clamp(target,-45,45)-(opt.yaw||0))*0.08,-45,45);
+  S.yawAuto=now;
+  if(now-S.yawSave>5000){S.yawSave=now;saveOpt();}
 }
 
 /* ---------- 앞차량 인식 (COCO-SSD) ---------- */
@@ -639,14 +679,14 @@ async function detectCar(now){
     const t=performance.now();
     if(best){
       S.car={x:best.x/cw*W,y:best.y/ch*H,w:best.w/cw*W,h:best.h/ch*H,cx:best.cx,t};
-      if(opt.autoYaw&&opt.yawSrc!=='lane'&&!yawGate())pushYaw(yawFromX(best.cx),t);
+      if(opt.autoYaw&&useCar()&&!yawGate())pushYaw(yawFromX(best.cx),t);
     }
   }catch(e){}
   cocoBusy=false;
 }
 function drawCar(now){
   const c=S.car;
-  if(!c||now-c.t>1200||!opt.autoYaw||opt.yawSrc==='lane')return;
+  if(!c||now-c.t>1200||!opt.autoYaw||!useCar())return;
   ctx.setLineDash([8,6]);ctx.lineWidth=2.5;ctx.strokeStyle='rgba(255,255,255,.85)';
   ctx.strokeRect(c.x,c.y,c.w,c.h);ctx.setLineDash([]);
   txt('기준 차량',c.x+c.w/2,Math.max(14,c.y-10),13,'#fff');
@@ -794,10 +834,10 @@ function drawGuide(now){
     ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(W/2,y);ctx.stroke();
   };
   const L=S.lane;
-  if(opt.autoYaw&&opt.yawSrc!=='car'&&L.vpx!=null&&L.aw&&now-L.t<1500&&S.vpY!=null)
+  if(opt.autoYaw&&useLane()&&L.vpx!=null&&L.aw&&now-L.t<1500&&S.vpY!=null)
     mark(L.vpx*W/L.aw,S.vpY,'#ff4dff');
   const c=S.car;
-  if(opt.autoYaw&&opt.yawSrc!=='lane'&&c&&now-c.t<1200)mark(c.x+c.w/2,c.y+c.h/2,'#4de1ff');
+  if(opt.autoYaw&&useCar()&&c&&now-c.t<1200)mark(c.x+c.w/2,c.y+c.h/2,'#4de1ff');
   ctx.restore();
 }
 function drawDebug(){
@@ -825,16 +865,19 @@ function updateHud(now){
   const rt=L.R?('▶ '+(L.R.yel>40?'중앙선':'차선')):'–';
   $('#cLane').textContent=(L.L||L.R)?`${lt}  ${rt}`:'차선 탐색 중…';
   let why='';
-  if(opt.autoYaw){
+  if(opt.autoYaw&&opt.yawSrc==='ref'){
+    if(S.compass==null)why='방향 센서 없음';
+    else if(S.pos&&S.pos.speed>=1.5&&!(S.pos.speed>5&&S.gpsHdg!=null&&straightNow()))why='직진 주행 대기';
+  }else if(opt.autoYaw){
     why=yawGate()||'';
     if(!why){
-      const nc=opt.yawSrc!=='lane',nl=opt.yawSrc!=='car';
+      const nc=useCar(),nl=useLane();
       const carOk=S.car&&now-S.car.t<1500,laneOk=L.vpx!=null&&now-L.t<1500;
       if(nc&&!carOk&&S.carMsg)why=S.carMsg;
       else if(!(nc&&carOk)&&!(nl&&laneOk))why=nc?(nl?'차량·차선 미인식':'앞차량 없음'):'차선 미인식';
     }
   }
-  $('#cYaw').textContent=opt.autoYaw?`각도 ${(+opt.yaw||0).toFixed(1)}°${now-S.yawAuto<2000?' ⟳':''}${why?' · 대기: '+why:''}`:'';
+  $('#cYaw').textContent=opt.autoYaw?`${opt.yawSrc==='ref'?'정면기준 ':''}각도 ${(+opt.yaw||0).toFixed(1)}°${now-S.yawAuto<2000?' ⟳':''}${why?' · 대기: '+why:''}`:'';
   $('#cLane').style.background=(L.L&&L.R)?'rgba(30,160,80,.85)':(L.L||L.R)?'rgba(180,130,20,.85)':'rgba(0,0,0,.55)';
   let wm=S.msg||'';
   if(!wm&&L.ratio!=null&&Math.abs(L.ratio)>0.3&&(!S.pos||S.pos.speed>4))wm=L.ratio>0?'차선 왼쪽으로 치우침':'차선 오른쪽으로 치우침';
@@ -1012,14 +1055,17 @@ function frame(now){
   updateHeading();updateSDraw(now);
   if(now-lastCar>400){
     lastCar=now;
-    if(opt.autoYaw&&opt.yawSrc!=='lane'){if(cocoModel)detectCar(now);else loadCoco();}
+    if(opt.autoYaw&&useCar()){if(cocoModel)detectCar(now);else loadCoco();}
+  }
+  sensorYaw(now);
+  {
   }
   drawLanes();drawGuide(now);drawCar(now);drawAR(now);drawDebug();
   if(now-lastHud>250){lastHud=now;updateHud(now);}
 }
 function enterApp(){
   $('#start').style.display='none';
-  $('#chips').style.display='flex';$('#gear').style.display='block';$('#home').style.display='block';$('#speed').style.display='block';
+  $('#chips').style.display='flex';$('#gear').style.display='block';$('#home').style.display='block';$('#front').style.display='block';$('#speed').style.display='block';
   S.ready=true;
   if(!S.loop){S.loop=true;requestAnimationFrame(frame);}
   try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{});}catch(e){}
@@ -1077,6 +1123,7 @@ $('#btnSearch').onclick=async()=>{
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btnSearch').click();});
 $('#btnLane').onclick=()=>start(null);
 $('#fVid').onchange=e=>startVideoFile(e.target.files[0]);
+$('#fVid3').onchange=e=>startVideoFile(e.target.files[0]);
 $('#fVid2').onchange=e=>startVideoFile(e.target.files[0]);
 
 /* ---------- 설정 시트 / 시뮬레이션 ---------- */
@@ -1116,6 +1163,8 @@ $('#sY').oninput=e=>{opt.yaw=+e.target.value;opt.autoYaw=false;$('#kAuto').check
 $('#kAuto').onchange=e=>{opt.autoYaw=e.target.checked;S.yawBuf=[];saveOpt();};
 $('#kGuide').onchange=e=>{opt.guide=e.target.checked;saveOpt();};
 $('#sX').oninput=e=>{opt.imgX=+e.target.value;$('#vX').textContent=opt.imgX;saveOpt();};
+$('#front').onclick=setFront;
+$('#bFront2').onclick=setFront;
 $('#selYawSrc').onchange=e=>{opt.yawSrc=e.target.value;S.yawBuf=[];saveOpt();};
 $('#bYawCar').onclick=()=>{
   $('#sheet').style.display='none';
@@ -1174,7 +1223,7 @@ function goHome(){
   Object.assign(S,{ready:false,sim:false,pos:null,gpsHdg:null,compass:null,off:null,hdg:null,tangent:null,
     route:null,dest:null,idx:0,sMeas:null,tMeas:0,speedMeas:0,sDraw:null,offCount:0,rerouting:false,
     said:{},msg:'',lane:{L:null,R:null,vp:null,ratio:null,t:0},yawBuf:[],hh:[],yawAuto:0,yawSave:0,vpY:null,vpX:null,vpT:0,laneShift:null,laneShiftT:0,dbg:null});
-  ['#banner','#chips','#gear','#home','#sheet','#warn','#speed','#mapWrap'].forEach(s=>{$(s).style.display='none';});
+  ['#banner','#chips','#gear','#home','#front','#sheet','#warn','#speed','#mapWrap'].forEach(s=>{$(s).style.display='none';});
   mapShown=false;
   if(map){if(routeLine){map.removeLayer(routeLine);routeLine=null;}if(destMarker){map.removeLayer(destMarker);destMarker=null;}}
   camNearPos=null;camNear=[];camTest=[];if(camLayer)camLayer.clearLayers();
