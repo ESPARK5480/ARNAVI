@@ -80,6 +80,8 @@ button.sec{background:#334}
   <label>카메라 높이 <b id="vH"></b> m<input id="sH" type="range" min="0.8" max="2.4" step="0.05"></label>
   <label>카메라 가로 화각(영상 전체 기준) <b id="vF"></b>° <small style="opacity:.65">(렌즈에 따라 자동 추정)</small><input id="sF" type="range" min="40" max="130" step="1"></label>
   <label>수평선 위치 보정 <b id="vZ"></b>%<input id="sZ" type="range" min="-20" max="20" step="1"></label>
+  <div id="vidInfo" style="font-size:12px;opacity:.7;margin:8px 0"></div>
+  <label>영상 좌우 위치 이동 <b id="vX"></b>% <small style="opacity:.65">(영상이 잘려 보일 때만 효과)</small><input id="sX" type="range" min="-100" max="100" step="5"></label>
   <label>카메라 좌우 각도 보정 <b id="vY"></b>° <small style="opacity:.65">(+ = 카메라가 오른쪽을 향함)</small><input id="sY" type="range" min="-45" max="45" step="0.5"></label>
   <div class="row" style="margin-top:0">
     <button id="bYawAuto" class="sec">차선으로 자동 보정</button>
@@ -196,7 +198,11 @@ async function askOrientation(){
 }
 let camStream=null;
 function openStream(id){
-  const base={width:{ideal:1280},height:{ideal:720}};
+  // 태블릿 화면(4:3)에 맞춰 영상도 4:3으로 요청 → 카메라 앱처럼 좌우가 잘리지 않음
+  const land=innerWidth>=innerHeight;
+  const base=isIPad
+    ?{aspectRatio:{ideal:land?4/3:3/4},width:{ideal:land?1280:960},height:{ideal:land?960:1280}}
+    :{width:{ideal:1280},height:{ideal:720}};
   const v=id?Object.assign({deviceId:{exact:id}},base):Object.assign({facingMode:{ideal:'environment'}},base);
   return navigator.mediaDevices.getUserMedia({video:v,audio:false});
 }
@@ -974,7 +980,9 @@ function frame(now){
   requestAnimationFrame(frame);
   if(video.readyState<2||!video.videoWidth){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);return;}
   const vw=video.videoWidth,vh=video.videoHeight,sc=Math.max(W/vw,H/vh);
-  crop.sw=W/sc;crop.sh=H/sc;crop.sx=(vw-crop.sw)/2;crop.sy=(vh-crop.sh)/2;
+  crop.sw=W/sc;crop.sh=H/sc;
+  { const sl=(vw-crop.sw)/2;crop.sx=sl+clamp((opt.imgX||0)/100,-1,1)*sl; }
+  crop.sy=(vh-crop.sh)/2;
   ctx.drawImage(video,crop.sx,crop.sy,crop.sw,crop.sh,0,0,W,H);
   if(now-lastDet>70){lastDet=now;try{detectLanes(now);}catch(e){}}
   updateHeading();updateSDraw(now);
@@ -1056,6 +1064,9 @@ function syncSheet(){
   $('#sC').value=opt.camDef;$('#vC').textContent=opt.camDef;
   $('#sY').value=opt.yaw||0;$('#vY').textContent=(+opt.yaw||0).toFixed(1);
   $('#kAuto').checked=!!opt.autoYaw;$('#selYawSrc').value=opt.yawSrc||'car';
+  $('#sX').value=opt.imgX||0;$('#vX').textContent=opt.imgX||0;
+  { const tr=camStream&&camStream.getVideoTracks()[0],st=tr&&tr.getSettings?tr.getSettings():{};
+    $('#vidInfo').textContent=`영상 ${video.videoWidth||'-'}×${video.videoHeight||'-'} · 화면 ${innerWidth}×${innerHeight} · 보정각 ${(+opt.yaw||0).toFixed(1)}° · ${st.facingMode||''} ${tr?tr.label:''}`; }
   $('#camCnt').textContent=`저장된 카메라 ${camAll.length}개 · 주변 OSM 카메라 ${camOsm.length}개`;
 }
 $('#gear').onclick=()=>{syncSheet();$('#sheet').style.display='block';};
@@ -1078,6 +1089,7 @@ $('#sC').oninput=e=>{opt.camDef=+e.target.value;$('#vC').textContent=opt.camDef;
 $('#selCam').onchange=e=>switchCamera(e.target.value);
 $('#sY').oninput=e=>{opt.yaw=+e.target.value;opt.autoYaw=false;$('#kAuto').checked=false;$('#vY').textContent=opt.yaw.toFixed(1);saveOpt();};
 $('#kAuto').onchange=e=>{opt.autoYaw=e.target.checked;S.yawBuf=[];saveOpt();};
+$('#sX').oninput=e=>{opt.imgX=+e.target.value;$('#vX').textContent=opt.imgX;saveOpt();};
 $('#selYawSrc').onchange=e=>{opt.yawSrc=e.target.value;S.yawBuf=[];saveOpt();};
 $('#bYawCar').onclick=()=>{
   $('#sheet').style.display='none';
