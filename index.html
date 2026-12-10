@@ -264,7 +264,6 @@
 
     <div id="mapbox" aria-label="미니 지도">
       <canvas id="map"></canvas>
-      <span class="north">N</span>
       <div id="mapbtns">
         <button id="zoomIn" type="button" aria-label="지도 확대">+</button>
         <button id="zoomOut" type="button" aria-label="지도 축소">−</button>
@@ -885,6 +884,7 @@ async function reroute() {
 /* ── AR 그리기 ─────────────────────────────────────────── */
 const cv = $("ar");
 const ctx = cv.getContext("2d");
+const HORIZON_R = 0.5;      // 지평선 위치(화면 높이 비율) = 화면 중앙
 function resizeCanvas() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   cv.width = Math.max(1, Math.round(innerWidth * dpr));
@@ -900,15 +900,43 @@ function qTangent(p0, p1, p2, t) {
   return { x: 2 * (1 - t) * (p1.x - p0.x) + 2 * t * (p2.x - p1.x),
            y: 2 * (1 - t) * (p1.y - p0.y) + 2 * t * (p2.y - p1.y) };
 }
+/* 화면 중앙 지평선: 차선과 안내 띠의 기준선 */
+function drawHorizon() {
+  const W = innerWidth, H = innerHeight, y = H * HORIZON_R;
+  ctx.save();
+  ctx.setLineDash([Math.max(9, W * 0.03), Math.max(7, W * 0.024)]);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255,255,255,.55)";
+  ctx.shadowColor = "rgba(0,0,0,.55)";
+  ctx.shadowBlur = 6;
+  ctx.beginPath();
+  ctx.moveTo(0, y);
+  ctx.lineTo(W, y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(W / 2, y - 9);
+  ctx.lineTo(W / 2, y + 9);
+  ctx.strokeStyle = "rgba(120,240,255,.9)";
+  ctx.stroke();
+  ctx.font = "700 11px -apple-system,'Segoe UI',Roboto,sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.fillStyle = "rgba(255,255,255,.78)";
+  ctx.fillText("지평선", 10, y - 6);
+  ctx.restore();
+}
 function drawAR() {
   const W = innerWidth, H = innerHeight;
   ctx.clearRect(0, 0, W, H);
   if (!state.ar) return;
+  drawHorizon();
   if (!state.route || state.arrived) { drawLaneLines(); return; }
 
   const rel = clamp(angleDiff(state.rel || 0, 0), -70, 70);
-  const hy = H * 0.44;
-  const vx = W * 0.5 + Math.sin(rad(rel)) * W * 0.8;
+  const hy = H * HORIZON_R;
+  const laneShift = laneGuideShift();          // 차선 중앙과 맞춘 보정값
+  const vx = W * 0.5 + Math.sin(rad(rel)) * W * 0.8 + laneShift;
   const vy = hy + (1 - Math.cos(rad(rel))) * H * 0.10;
   const bx = W * 0.5;
   const bh = W * 0.175;
@@ -1003,7 +1031,7 @@ function drawAR() {
 const laneCv = document.createElement("canvas");
 laneCv.width = 320; laneCv.height = 240;
 const laneCtx = laneCv.getContext("2d", { willReadFrequently: true });
-const LANE = { left: null, right: null, lT: 0, rT: 0, on: true, last: 0 };
+const LANE = { left: null, right: null, lT: 0, rT: 0, on: true, last: 0, shift: 0 };
 
 function camReady() { const v = $("cam"); return v.readyState >= 2 && v.videoWidth > 0; }
 function laneSource() {
@@ -1042,7 +1070,43 @@ function fitLane(pts) {
   if (Math.abs(a) < 0.08 || Math.abs(a) > 5) return null;
   return { a, b, n, err: 0 };
 }
-function blendFit(p, q) { return { a: p.a + (q.a - p.a) * 0.4, b: p.b + (q.b - p.b) * 0.4, n: q.n, err: q.err }; }
+function blendFit(p, q) { return { a: p.a + (q.a - p.a) * 0.4, b: p.b + (q.b - p.b) * 0.4, n: q.n, err: q.err, w: p.w || q.w }; }
+/* 한 줄에서 밝은 픽셀이 이어진 폭(선의 두께)을 잰다. 기준 밝기의 80%에서 끊는다. */
+function lineRun(img, y, x, ref) {
+  const lim = Math.max(130, ref * 0.8);
+  const lum = xx => {
+    if (xx < 2 || xx > 317) return 0;
+    const i = (y * 320 + xx) * 4;
+    return 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+  };
+  let x0 = x, x1 = x;
+  while (x0 > 2 && x - x0 < 12 && lum(x0 - 1) >= lim) x0--;
+  while (x1 < 317 && x1 - x < 12 && lum(x1 + 1) >= lim) x1++;
+  return x1 - x0 + 1;
+}
+/* 안내 띠를 인식한 차선 쪽으로 민다. 지도 경로와 같은 진행 방향을 쓰도록 보정한다. */
+function laneGuideShift() {
+  const s = laneSource();
+  if (!LANE.on || !s || (!LANE.left && !LANE.right)) { LANE.shift *= 0.9; return LANE.shift; }
+  const sc = Math.max(innerWidth / s.w, innerHeight / s.h);
+  const dw = s.w * sc, dx = (innerWidth - dw) / 2;
+  let target;
+  if (LANE.left && LANE.right) {
+    const y = 200;
+    const mid = (LANE.left.a * y + LANE.left.b + LANE.right.a * y + LANE.right.b) / 2;
+    target = ((mid - 160) / 320) * dw * 0.45;
+  } else {
+    /* 한쪽 선만 보여도 그 선 안쪽에 띠를 맞춘다. */
+    const f = LANE.left || LANE.right;
+    const hw = clamp((f.w || 4) / 2, 1.4, 6);
+    const inner = f.a * 241 + f.b + (LANE.left ? hw : -hw);
+    const edge = innerWidth * (LANE.left ? 0.325 : 0.675);
+    target = (dx + (inner / 320) * dw - edge) * 0.45;
+  }
+  target = clamp(target, -innerWidth * 0.16, innerWidth * 0.16);
+  LANE.shift += (target - LANE.shift) * 0.2;
+  return LANE.shift;
+}
 function detectLanes(now) {
   if (!LANE.on || $("hud").hidden) return;
   if (now - LANE.last < 140) return;
@@ -1052,6 +1116,7 @@ function detectLanes(now) {
   try { laneCtx.drawImage(s.src, 0, 0, 320, 240); } catch (e) { return; }
   const img = laneCtx.getImageData(0, 0, 320, 240).data;
   const rowsL = [], rowsR = [];
+  const pwL = [], pwR = [];
   for (let y = 130; y < 210; y++) {
     const pl = LANE.left ? LANE.left.a * y + LANE.left.b : 320 * 0.32;
     const pr = LANE.right ? LANE.right.a * y + LANE.right.b : 320 * 0.68;
@@ -1075,12 +1140,22 @@ function detectLanes(now) {
     }
     if (bl) rowsL.push(bl);
     if (br) rowsR.push(br);
+    if (bl) { const w = lineRun(img, y, bl.x, bl.c); if (w > 0) pwL.push(w); }
+    if (br) { const w = lineRun(img, y, br.x, br.c); if (w > 0) pwR.push(w); }
   }
   const L = fitLane(rowsL), R = fitLane(rowsR);
   const Lg = L && L.a < 0 ? L : null;
   const Rg = R && R.a > 0 ? R : null;
   if (Lg) { LANE.left = LANE.left ? blendFit(LANE.left, Lg) : Lg; LANE.lT = now; }
   if (Rg) { LANE.right = LANE.right ? blendFit(LANE.right, Rg) : Rg; LANE.rT = now; }
+  const wOf = arr => {
+    if (arr.length < 4) return 0;
+    arr.sort((p, q) => p - q);
+    return arr[arr.length >> 1];
+  };
+  const wl = wOf(pwL), wr = wOf(pwR);
+  if (Lg && wl) LANE.left.w = LANE.left.w ? LANE.left.w * 0.75 + wl * 0.25 : wl;
+  if (Rg && wr) LANE.right.w = LANE.right.w ? LANE.right.w * 0.75 + wr * 0.25 : wr;
   if (now - LANE.lT > 900) LANE.left = null;
   if (now - LANE.rT > 900) LANE.right = null;
 }
@@ -1098,31 +1173,28 @@ function drawLaneLines() {
   const dx = (W - dw) / 2, dy = (H - dh) / 2;
   const sx = x => dx + (x / 320) * dw;
   const sy = y => dy + (y / 240) * dh;
-  let hy = 98;
-  if (LANE.left && LANE.right) {
-    const den = LANE.left.a - LANE.right.a;
-    if (Math.abs(den) > 0.01) {
-      const yi = (LANE.right.b - LANE.left.b) / den;
-      if (yi > 10 && yi < 130) hy = yi;
-    }
-  }
+  /* 화면 중앙 지평선에서 멈춘다. */
+  const yTop = clamp(((H * HORIZON_R - dy) / dh) * 240, 24, 232);
   ctx.save();
   ctx.lineCap = "round";
   ctx.shadowColor = "rgba(0,220,255,.85)";
   ctx.shadowBlur = 10;
   [LANE.left, LANE.right].forEach(f => {
     if (!f) return;
-    const xTop = f.a * hy + f.b, xBot = f.a * 241 + f.b;
-    if (xBot < -80 || xBot > 400) return;
-    ctx.beginPath();
-    ctx.moveTo(sx(xTop), sy(hy));
-    ctx.lineTo(sx(xBot), sy(241));
-    ctx.lineWidth = Math.max(8, W * 0.024);
-    ctx.strokeStyle = "rgba(80,225,245,.20)";
-    ctx.stroke();
-    ctx.lineWidth = Math.max(2, W * 0.0065);
-    ctx.strokeStyle = "rgba(255,255,255,.92)";
-    ctx.stroke();
+    const hw = clamp((f.w || 4) / 2, 1.4, 6);   // 선 하나를 안쪽·바깥쪽 2개로 나눈다
+    [-hw, hw].forEach(off => {
+      const xTop = f.a * yTop + (f.b + off), xBot = f.a * 241 + (f.b + off);
+      if (xBot < -120 || xBot > 440) return;
+      ctx.beginPath();
+      ctx.moveTo(sx(xTop), sy(yTop));
+      ctx.lineTo(sx(xBot), sy(241));
+      ctx.lineWidth = Math.max(6, W * 0.016);
+      ctx.strokeStyle = "rgba(80,225,245,.20)";
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1.6, W * 0.0042);
+      ctx.strokeStyle = "rgba(255,255,255,.92)";
+      ctx.stroke();
+    });
   });
   ctx.restore();
 }
@@ -1339,17 +1411,25 @@ function drawMap() {
   const pos = state.pos;
   if (!pos) return;
   const z = MAP.zoom, n = Math.pow(2, z);
+  const hdg = state.heading || 0;
+  MAP.hdg = hdg;
   const cx = lon2x(pos.lng, z) * TILE;
   const cy = lat2y(pos.lat, z) * TILE;
-  const left = cx - size / 2, top = cy - size / 2;
-  const x0 = Math.floor(left / TILE), y0 = Math.floor(top / TILE);
-  const x1 = Math.floor((left + size) / TILE), y1 = Math.floor((top + size) / TILE);
+  const half = size / 2;
+  const reach = size * 0.78;
+  /* 차량 진행 방향이 화면 위를 보게 지도를 돌린다. */
+  mctx.save();
+  mctx.translate(half, half);
+  mctx.rotate(rad(-hdg));
+  mctx.translate(-cx, -cy);
+  const x0 = Math.floor((cx - reach) / TILE), y0 = Math.floor((cy - reach) / TILE);
+  const x1 = Math.floor((cx + reach) / TILE), y1 = Math.floor((cy + reach) / TILE);
   for (let tx = x0; tx <= x1; tx++) {
     for (let ty = y0; ty <= y1; ty++) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
       const img = getTile(z, wx, ty);
-      if (img.complete && img.naturalWidth) mctx.drawImage(img, tx * TILE - left, ty * TILE - top, TILE, TILE);
+      if (img.complete && img.naturalWidth) mctx.drawImage(img, tx * TILE, ty * TILE, TILE, TILE);
     }
   }
   const r = state.route;
@@ -1358,8 +1438,8 @@ function drawMap() {
     mctx.beginPath();
     for (let i = 0; i < r.coords.length; i++) {
       const p = r.coords[i];
-      const x = lon2x(p.lng, z) * TILE - left;
-      const y = lat2y(p.lat, z) * TILE - top;
+      const x = lon2x(p.lng, z) * TILE;
+      const y = lat2y(p.lat, z) * TILE;
       if (i) mctx.lineTo(x, y); else mctx.moveTo(x, y);
     }
     mctx.lineJoin = "round";
@@ -1372,21 +1452,19 @@ function drawMap() {
     mctx.stroke();
     mctx.restore();
     const d = r.to;
-    const dpx = lon2x(d.lng, z) * TILE - left, dpy = lat2y(d.lat, z) * TILE - top;
-    if (dpx > 4 && dpx < size - 4 && dpy > 4 && dpy < size - 4) {
-      mctx.beginPath();
-      mctx.arc(dpx, dpy, 4.5, 0, Math.PI * 2);
-      mctx.fillStyle = "#ff3b4e";
-      mctx.fill();
-      mctx.strokeStyle = "#fff";
-      mctx.lineWidth = 1.6;
-      mctx.stroke();
-    }
+    const dpx = lon2x(d.lng, z) * TILE, dpy = lat2y(d.lat, z) * TILE;
+    mctx.beginPath();
+    mctx.arc(dpx, dpy, 4.5, 0, Math.PI * 2);
+    mctx.fillStyle = "#ff3b4e";
+    mctx.fill();
+    mctx.strokeStyle = "#fff";
+    mctx.lineWidth = 1.6;
+    mctx.stroke();
   }
-  const cxm = size / 2, cym = size / 2;
+  mctx.restore();
+  /* 내 차는 늘 화면 중앙에서 위를 본다. */
   mctx.save();
-  mctx.translate(cxm, cym);
-  mctx.rotate(rad(state.heading || 0));
+  mctx.translate(half, half);
   mctx.beginPath();
   mctx.moveTo(0, -9);
   mctx.lineTo(6, 7);
@@ -1398,6 +1476,22 @@ function drawMap() {
   mctx.strokeStyle = "#fff";
   mctx.lineWidth = 2;
   mctx.stroke();
+  mctx.restore();
+  /* 북쪽 표시: 지도를 돌린 만큼 함께 돈다. */
+  const nr = half - 14;
+  const nx = half - Math.sin(rad(hdg)) * nr;
+  const ny = half - Math.cos(rad(hdg)) * nr;
+  mctx.save();
+  mctx.translate(nx, ny);
+  mctx.beginPath();
+  mctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+  mctx.fillStyle = "rgba(8,14,24,.72)";
+  mctx.fill();
+  mctx.fillStyle = "#fff";
+  mctx.font = "800 9px -apple-system,'Segoe UI',Roboto,sans-serif";
+  mctx.textAlign = "center";
+  mctx.textBaseline = "middle";
+  mctx.fillText("N", 0, 0.5);
   mctx.restore();
 }
 $("zoomIn").addEventListener("click", () => { MAP.zoom = clamp(MAP.zoom + 1, 15, 19); drawMap(); });
