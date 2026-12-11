@@ -98,6 +98,13 @@
   #fcw .ft{min-width:0;display:flex;flex-direction:column}
   #fcw b{font-size:14.5px;font-weight:800;letter-spacing:-.01em}
   #fcw span{font-size:11.5px;opacity:.95;margin-top:1px;font-variant-numeric:tabular-nums}
+  /* 안전운행 모드: 목적지 없이 주행한다. */
+  body.safe #turnpanel{background:linear-gradient(165deg,#17b07a 0%,#0d8a5e 55%,#086745 100%)}
+  body.safe .tp-dist{font-size:clamp(17px,4.9vw,22px);letter-spacing:0}
+  body.safe #btnReroute,body.safe .sep.route-only,body.safe #rowReroute,body.safe #bar .dest svg{display:none}
+  #btnSafe{border-color:rgba(74,222,128,.4)}
+  #btnSafe svg{color:#4ade80}
+
   #fcw.danger{animation:fcwPulse 1.1s infinite}
   @keyframes fcwPulse{0%,100%{box-shadow:0 10px 28px rgba(0,0,0,.5),0 0 0 0 rgba(239,68,68,.45)}
     50%{box-shadow:0 10px 28px rgba(0,0,0,.5),0 0 0 12px rgba(239,68,68,0)}}
@@ -284,7 +291,7 @@
           <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
         </svg>
       </button>
-      <div class="sep"></div>
+      <div class="sep route-only"></div>
       <div class="time" id="bar-time">--:--</div>
       <div class="remain" id="bar-remain">--</div>
       <div class="dest">
@@ -333,9 +340,16 @@
           </svg>
           데모로 둘러보기
         </button>
+        <button class="btn ghost" id="btnSafe" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 5 6v6c0 4.2 3 7.6 7 9 4-1.4 7-4.8 7-9V6z"/><path d="m9 12 2 2 4-4"/>
+          </svg>
+          안전운행 모드
+        </button>
       </div>
       <div class="note">
         카메라·위치·방향 센서를 씁니다. 위치와 경로는 기기에서 직접 계산합니다.<br>
+        <b>안전운행 모드</b>는 목적지 없이 속도·차선·앞차 경고만 보여 줍니다.<br>
         카메라는 <b>HTTPS 또는 localhost</b>에서만 열립니다. 그 밖의 주소·파일로 열면 <b>도로 배경 화면</b>으로 안내합니다.<br>
         경로 안내 데이터: <b>OpenStreetMap · OSRM</b>. 지도 타일: <b>OpenStreetMap</b>. 제한속도 표지는 <b>기본값 50</b>입니다.<br>
         차선 인식은 카메라 화면의 흰색·노란색 차선을 기기에서 계산합니다. 빛이 약하거나 차선이 가려지면 표시되지 않습니다.<br>
@@ -424,6 +438,8 @@ const ICONS = {
   arrive:   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
      <path d="M14 43V7"/><path d="M14 9h21l-4 7 4 7H14z" fill="#fff"/></svg>`
 };
+const SHIELD = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M24 5 9 11v12c0 8.4 6 15.2 15 18 9-2.8 15-9.6 15-18V11z"/><path d="m17 24 5 5 10-10"/></svg>`;
 const IMG = {};
 for (const k in ICONS) { const im = new Image(); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICONS[k]); IMG[k] = im; }
 
@@ -431,7 +447,7 @@ for (const k in ICONS) { const im = new Image(); im.src = "data:image/svg+xml;ch
 const state = {
   route: null, pos: null, heading: null, compass: null, headingBias: 0,
   rel: 0, along: 0, stepIdx: 0, anKey: null,
-  demo: false, demoAlong: 0, arrived: false,
+  demo: false, demoAlong: 0, arrived: false, safe: false,
   ar: true, voice: true, stream: null, watch: null, offSince: 0, rerouting: false,
   lastToast: 0
 };
@@ -657,6 +673,8 @@ async function choosePlace(place) {
 
 /* ── 경로 연결/시작 ────────────────────────────────────── */
 function attachRoute(r) {
+  state.safe = false;
+  document.body.classList.remove("safe");
   state.route = r;
   state.stepIdx = 0;
   state.anKey = null;
@@ -675,6 +693,8 @@ function hideArrive() { $("arrive").hidden = true; }
 
 async function begin(opts = {}) {
   state.demo = !!opts.demo;
+  state.safe = false;
+  document.body.classList.remove("safe");
   state.arrived = false;
   if (!state.route && state.demo) attachRoute(demoRoute());
   if (!state.route) return;
@@ -697,6 +717,37 @@ async function begin(opts = {}) {
   startVehicleModel();
   if (state.voice) say("안내를 시작합니다");
 }
+/* 목적지 없이 카메라·GPS·차선·앞차 경고만 쓰는 안전운행 모드 */
+async function beginSafe() {
+  state.safe = true;
+  state.demo = false;
+  state.route = null;
+  state.arrived = false;
+  state.pos = null;
+  state.heading = null;
+  state.headingBias = 0;
+  state.rel = 0;
+  state.stepIdx = 0;
+  document.body.classList.add("safe");
+  $("start").hidden = true;
+  $("hud").hidden = false;
+  closeSheet();
+  hideArrive();
+  $("tp-icon").innerHTML = SHIELD;
+  $("tp-dist").textContent = "안전운행";
+  $("tp-road").textContent = "위치 확인 중…";
+  $("tp-next").hidden = true;
+  $("bar-remain").textContent = "안전운행";
+  $("bar-dest").textContent = "목적지 없이 주행";
+  await startCompass();
+  try { await startCamera(); }
+  catch (e) { toast("카메라를 열 수 없습니다. 도로 배경으로 안전운행을 시작합니다.", 4000); }
+  startWatch();
+  keepAwake();
+  startLoop();
+  startVehicleModel();
+  if (state.voice) say("안전운행을 시작합니다");
+}
 async function startCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("camera");
   stopCamera();
@@ -712,7 +763,9 @@ async function startCamera() {
 }
 function stopCamera() {
   if (state.stream) { state.stream.getTracks().forEach(t => t.stop()); state.stream = null; }
-  $("cam").classList.remove("on");
+  const v = $("cam");
+  v.srcObject = null;                 // 멈춘 카메라를 차선 인식에 쓰지 않는다
+  v.classList.remove("on");
 }
 async function startCompass() {
   try {
@@ -758,6 +811,8 @@ function stopNav() {
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   state.route = null;
   state.demo = false;
+  state.safe = false;
+  document.body.classList.remove("safe");
   $("hud").hidden = true;
   $("start").hidden = false;
   closeSheet();
@@ -853,6 +908,18 @@ function updateNav() {
       }
     }
   }
+}
+/* 안전운행 모드 HUD 갱신: 경로 없이 속도와 진행 방향만 쓴다. */
+function updateSafe() {
+  const pos = state.pos;
+  $("spd").textContent = Math.round((pos && pos.speed) || 0);
+  let heading;
+  if (pos && pos.speed > 12 && pos.course != null) heading = pos.course;
+  else if (state.compass != null) heading = norm360(state.compass + state.headingBias);
+  else if (pos && pos.course != null) heading = pos.course;
+  else heading = state.heading || 0;
+  state.heading = smoothAngle(state.heading, heading, 0.16);
+  $("tp-road").textContent = pos ? "안전 주행 중" : "위치 확인 중…";
 }
 function onArrive() {
   if (state.arrived) return;
@@ -1532,7 +1599,7 @@ function loop(t) {
   lastT = t;
   if (state.demo) advanceDemo(dt);
   hudAcc += dt;
-  if (hudAcc > 0.1) { hudAcc = 0; updateNav(); }
+  if (hudAcc > 0.1) { hudAcc = 0; if (state.safe) updateSafe(); else updateNav(); }
   detectLanes(t);
   detectVehicles(t);
   tickFcwTest(t);
@@ -1573,7 +1640,9 @@ $("btnDemo").addEventListener("click", async () => {
   attachRoute(demoRoute());
   await begin({ demo: true });
 });
+$("btnSafe").addEventListener("click", beginSafe);
 $("mic").addEventListener("click", () => {
+  if (state.safe) { say("안전운행 중입니다"); return; }
   if (!state.route) return;
   const man = state.route.maneuvers[state.stepIdx || 0];
   const remain = Math.max(0, man.along - state.along);
@@ -1581,6 +1650,11 @@ $("mic").addEventListener("click", () => {
 });
 $("arToggle").addEventListener("click", toggleAR);
 $("recenter").addEventListener("click", () => {
+  if (state.safe) {
+    state.headingBias = 0;
+    toast("화면을 진행 방향에 맞췄습니다.");
+    return;
+  }
   if (!state.route || state.compass == null) {
     toast("방향 센서가 없어 정렬할 수 없습니다. GPS 방향을 씁니다.");
     return;
@@ -1591,6 +1665,7 @@ $("recenter").addEventListener("click", () => {
   toast("화면을 진행 방향에 맞췄습니다.");
 });
 $("btnReroute").addEventListener("click", () => {
+  if (state.safe) { toast("안전운행 중에는 경로가 없습니다."); return; }
   if (state.demo) { state.demoAlong = 0; state.arrived = false; hideArrive(); toast("데모를 처음부터 다시 시작합니다."); }
   else reroute();
 });
